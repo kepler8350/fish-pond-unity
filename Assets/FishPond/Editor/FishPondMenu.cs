@@ -54,7 +54,21 @@ namespace FishPond.EditorTools
         /// <summary>씬이 없으면 만듭니다. open=false면 현재 씬을 건드리지 않고 따로 만듭니다.</summary>
         static void EnsureScene(string path, System.Type game, bool open)
         {
-            if (File.Exists(path)) { if (open) EditorSceneManager.OpenScene(path); return; }
+            if (File.Exists(path))
+            {
+                if (!open) return;
+                var opened = EditorSceneManager.OpenScene(path);
+                // 스크립트 연결이 끊긴 씬이면 게임 컴포넌트를 다시 붙임
+                if (UnityEngine.Object.FindAnyObjectByType(game) == null)
+                {
+                    foreach (var root in opened.GetRootGameObjects()) if (root.name == game.Name) UnityEngine.Object.DestroyImmediate(root);
+                    var fix = new GameObject(game.Name);
+                    fix.AddComponent(game);
+                    EditorSceneManager.SaveScene(opened);
+                    Debug.Log("[FishPond] 씬의 게임 컴포넌트를 다시 연결했습니다: " + path);
+                }
+                return;
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var mode = open ? NewSceneMode.Single : NewSceneMode.Additive;
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, mode);
