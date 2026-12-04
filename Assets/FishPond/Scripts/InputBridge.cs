@@ -30,6 +30,14 @@ namespace FishPond
             {
                 case KeyCode.Return: key = Key.Enter; break;
                 case KeyCode.KeypadEnter: key = Key.NumpadEnter; break;
+                case KeyCode.Alpha1: key = Key.Digit1; break;
+                case KeyCode.Alpha2: key = Key.Digit2; break;
+                case KeyCode.Alpha3: key = Key.Digit3; break;
+                case KeyCode.Alpha4: key = Key.Digit4; break;
+                case KeyCode.Keypad1: key = Key.Numpad1; break;
+                case KeyCode.Keypad2: key = Key.Numpad2; break;
+                case KeyCode.Keypad3: key = Key.Numpad3; break;
+                case KeyCode.Keypad4: key = Key.Numpad4; break;
                 default:
                     if (!Enum.TryParse(k.ToString(), out key)) key = Key.None;
                     break;

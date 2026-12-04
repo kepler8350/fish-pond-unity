@@ -27,6 +27,7 @@ namespace FishPond
         protected override string SettingsKey { get { return "SharkRescue.Settings.v1"; } }
         public override string GameTitle { get { return "상어 구조대"; } }
         protected override string MusicKey { get { return "SharkRescue"; } }
+        protected override string ButtonHint { get { return "뜰채에 물고기가 들어오면 잡기 버튼!"; } }
 
         public Vector2 SharkZoneCenter { get { return new Vector2(-zoneR * 0.5f, 0f); } }
 
@@ -113,6 +114,14 @@ namespace FishPond
         }
 
         protected override bool CanBeCaught(Creature c) { return c.zone == 0 && c.def.catchable; }
+
+        // 버튼 방식: 뜰채는 상어 바다를 돌아다니고, 잡으면 벽 너머 산호초로 가져감
+        protected override Vector2 PatrolPoint(int i) { return RandomInZone(0, 0.75f); }
+        protected override Vector2 DeliverPoint(int i)
+        {
+            var p = nets[i].pos;
+            return new Vector2(gap + NETR * 1.3f + zoneR * 0.1f, Mathf.Clamp(p.y, -zoneR * 0.55f, zoneR * 0.55f));
+        }
 
         // ---------------------------------------------------------------- 상어용
         public Vector2 RandomSharkPoint() { return RandomInZone(0, 0.8f); }
@@ -252,9 +261,10 @@ namespace FishPond
             foreach (var t in statusTexts) t.Backdrop(new Vector2(fs * 4.4f, fs * 0.9f), new Color(0.01f, 0.06f, 0.1f, 0.55f));
             for (int i = 0; i < 4; i++)
             {
-                badges[i].SetHeight(C * 0.042f);
-                badges[i].Place(Dir(PlayerDeg[i]) * C * 0.885f, PlayerTextRot(i), -3f);
-                badges[i].Backdrop(new Vector2(C * 0.24f, C * 0.13f), new Color(0.01f, 0.06f, 0.1f, 0.6f));
+                // 개수는 내 앞 「잡기!」 버튼 안쪽 아래에
+                badges[i].SetHeight(C * 0.03f);
+                badges[i].Place(Dir(PlayerDeg[i]) * C * 0.84f - Up(PlayerTextRot(i)) * C * 0.035f, PlayerTextRot(i), -3f);
+                badges[i].Backdrop(new Vector2(C * 0.16f, C * 0.07f), new Color(0.01f, 0.06f, 0.1f, 0f));
             }
             zoneLabels[0].SetHeight(R * 0.1f); zoneLabels[0].Place(new Vector2(-zoneR * 0.5f, 0f), 90f, 0.5f);
             zoneLabels[1].SetHeight(R * 0.1f); zoneLabels[1].Place(new Vector2(zoneR * 0.5f, 0f), -90f, 0.5f);

@@ -146,6 +146,10 @@ namespace FishPond
             Fill(new Rect(x0 - 20f, 20f, pw + 40f, H - 40f), new Color(0.01f, 0.07f, 0.12f, 0.72f));
 
             GUI.Label(new Rect(x0, 40f, pw, 100f), "바다 놀이 게임", title);
+            // 조작 방식 (오른쪽 위)
+            bool btnMode = d.controlMode == 0;
+            if (Button(new Rect(x0 + pw - 380f, 62f, 380f, 56f), btnMode ? "조작: 버튼으로 잡기" : "조작: 뜰채 직접 움직이기", new Color(0.55f, 0.6f, 0.95f)))
+            { d.controlMode = btnMode ? 1 : 0; LauncherSession.Save(); }
 
             // 실행 방식
             float y = 160f;
@@ -158,20 +162,20 @@ namespace FishPond
             y = 250f;
             GUI.Label(new Rect(x0, y, pw, 50f), auto ? "차례대로 할 게임을 고르세요 (누를 때마다 넣기/빼기)" : "할 게임을 누르면 바로 시작해요", header);
             y += 60f;
-            float cw = (pw - 30f) / 2f, ch = 150f;
+            float cw = (pw - 30f) / 2f, ch = 128f;
             int order = 0;
             for (int g = 0; g < LauncherSession.Games.Length; g++)
             {
                 var info = LauncherSession.Games[g];
-                var r = new Rect(x0 + (g % 2) * (cw + 30f), y + (g / 2) * (ch + 24f), cw, ch);
+                var r = new Rect(x0 + (g % 2) * (cw + 30f), y + (g / 2) * (ch + 18f), cw, ch);
                 bool sel = LauncherSession.IsSelected(g);
                 if (auto && sel) order++;
                 var col = info.color;
                 float a = auto && !sel ? 0.25f : 0.85f;
                 Fill(r, new Color(col.r * 0.45f, col.g * 0.45f, col.b * 0.45f, a));
                 Fill(new Rect(r.x, r.y, 14f, r.height), new Color(col.r, col.g, col.b, auto && !sel ? 0.4f : 1f));
-                GUI.Label(new Rect(r.x, r.y + 18f, r.width, 62f), info.title, cardTitle);
-                GUI.Label(new Rect(r.x, r.y + 86f, r.width, 40f), info.desc, cardDesc);
+                GUI.Label(new Rect(r.x, r.y + 10f, r.width, 62f), info.title, cardTitle);
+                GUI.Label(new Rect(r.x, r.y + 74f, r.width, 40f), info.desc, cardDesc);
                 if (auto)
                 {
                     var pr = new Rect(r.xMax - 150f, r.y + 12f, 136f, 44f);
@@ -186,7 +190,7 @@ namespace FishPond
             }
 
             // 시간 설정
-            y += 2f * (ch + 24f) + 16f;
+            y += 2f * (ch + 18f) + 16f;
             GUI.Label(new Rect(x0, y, 300f, 64f), "한 판 시간", header);
             if (Button(new Rect(x0 + 300f, y, 80f, 64f), "-", new Color(0.5f, 0.7f, 0.85f))) { d.minutes = Mathf.Max(0.5f, d.minutes - 0.5f); LauncherSession.Save(); }
             GUI.Label(new Rect(x0 + 390f, y, 220f, 64f), "<size=40>" + FormatMinutes(d.minutes) + "</size>", body);
@@ -201,8 +205,22 @@ namespace FishPond
                 if (Button(new Rect(gx + 530f, y, 80f, 64f), "+", new Color(0.5f, 0.7f, 0.85f))) { d.gapSec = Mathf.Min(300, d.gapSec + 5); LauncherSession.Save(); }
             }
 
+            // 뜰채·아이템 크기
+            y += 80f;
+            GUI.Label(new Rect(x0, y, 300f, 64f), "뜰채 크기", header);
+            if (Button(new Rect(x0 + 300f, y, 80f, 64f), "-", new Color(0.5f, 0.7f, 0.85f))) { d.netScale = Mathf.Max(0.5f, Mathf.Round(d.netScale * 10f - 1f) / 10f); LauncherSession.Save(); }
+            GUI.Label(new Rect(x0 + 390f, y, 220f, 64f), "<size=40>" + Mathf.RoundToInt(d.netScale * 100f) + "%</size>", body);
+            if (Button(new Rect(x0 + 610f, y, 80f, 64f), "+", new Color(0.5f, 0.7f, 0.85f))) { d.netScale = Mathf.Min(2f, Mathf.Round(d.netScale * 10f + 1f) / 10f); LauncherSession.Save(); }
+            {
+                float gx = x0 + pw * 0.5f + 20f;
+                GUI.Label(new Rect(gx, y, 280f, 64f), "아이템 크기", header);
+                if (Button(new Rect(gx + 290f, y, 80f, 64f), "-", new Color(0.5f, 0.7f, 0.85f))) { d.itemScale = Mathf.Max(0.5f, Mathf.Round(d.itemScale * 10f - 1f) / 10f); LauncherSession.Save(); }
+                GUI.Label(new Rect(gx + 380f, y, 150f, 64f), "<size=40>" + Mathf.RoundToInt(d.itemScale * 100f) + "%</size>", body);
+                if (Button(new Rect(gx + 530f, y, 80f, 64f), "+", new Color(0.5f, 0.7f, 0.85f))) { d.itemScale = Mathf.Min(2f, Mathf.Round(d.itemScale * 10f + 1f) / 10f); LauncherSession.Save(); }
+            }
+
             // 배경 음악
-            y += 84f;
+            y += 80f;
             GUI.Label(new Rect(x0, y, 300f, 64f), "배경 음악", header);
             bool on = Music.Enabled;
             if (Button(new Rect(x0 + 300f, y, 160f, 64f), on ? "켜짐" : "꺼짐", new Color(0.5f, 0.85f, 0.65f), on)) Music.Enabled = !on;
@@ -217,7 +235,7 @@ namespace FishPond
             }
 
             // 시작 / 끝내기
-            y += 96f;
+            y += 90f;
             if (auto)
             {
                 int n = LauncherSession.SelectedGames().Count;
@@ -229,7 +247,7 @@ namespace FishPond
             if (Button(new Rect(x0 + pw - 220f, y, 220f, 90f), "끝내기", new Color(0.85f, 0.45f, 0.4f))) Application.Quit();
 
             GUI.Label(new Rect(x0, H - 80f, pw, 40f),
-                "게임 중  F10: 이 화면으로    |    Esc: 일시정지    |    F1: 게임 설정    |    F11: 전체 화면", small);
+                "버튼: 숫자키 1~4 또는 터치   |   게임 중  F10: 이 화면으로    |    Esc: 일시정지    |    F1: 게임 설정    |    F11: 전체 화면", small);
 
             if (bootCountdown > 0f)
             {

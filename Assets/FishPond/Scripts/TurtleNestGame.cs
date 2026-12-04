@@ -46,6 +46,7 @@ namespace FishPond
         protected override string SettingsKey { get { return "TurtleNest.Settings.v1"; } }
         public override string GameTitle { get { return "거북이 알 지키기"; } }
         protected override string MusicKey { get { return "TurtleNest"; } }
+        protected override string ButtonHint { get { return "뜰채에 게나 갈매기가 오면 잡기 버튼!"; } }
 
         float HatchAt { get { return Mathf.Min(35f, settings.durationSec * 0.4f); } }
 
@@ -95,6 +96,56 @@ namespace FishPond
         }
 
         protected override Vector2 NetHome(int i) { return Dir(PlayerDeg[i]) * circleR * 0.72f; }
+
+        // 버튼 방식: 뜰채는 섬과 그 둘레를 돌아다니고, 잡은 게·아기 거북은 가까운 바다로 가져감
+        protected override Vector2 PatrolPoint(int i)
+        {
+            float a = Random.value * Mathf.PI * 2f, r = Mathf.Sqrt(Random.value) * islandR * 1.15f;
+            return new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r;
+        }
+        protected override Vector2 DeliverPoint(int i)
+        {
+            var p = nets[i].pos;
+            var dir = p.magnitude > 1e-3f ? p.normalized : Dir(PlayerDeg[i]);
+            return dir * islandR * 1.3f;
+        }
+
+        Creature GullInNet(int i)
+        {
+            var n = nets[i];
+            if (gullDef == null) return null;
+            foreach (var kv in agents)
+            {
+                if (kv.Value.kind != Kind.Gull || kv.Value.leaving || kv.Key.fadingOut) continue;
+                if (Vector2.Distance(n.pos, kv.Key.pos) < NETR * 1.15f + R * gullDef.length * 0.3f) return kv.Key;
+            }
+            return null;
+        }
+
+        void ShooGull(Creature c, Agent a, int i)
+        {
+            var n = nets[i];
+            a.leaving = true;
+            a.target = null;
+            c.heading = Mathf.Atan2(c.pos.y - n.pos.y, c.pos.x - n.pos.x);
+            if (IsPlaying)
+            {
+                shooed[i]++;
+                NetPop(i, "훠이!", new Color(0.85f, 0.95f, 1f));
+                sfx.Play("shoo");
+            }
+        }
+
+        // 버튼 방식: 갈매기가 뜰채 안에 있을 때 누르면 쫓아냄
+        protected override bool OnButtonPress(int i)
+        {
+            var g = GullInNet(i);
+            if (g == null) return false;
+            ShooGull(g, agents[g], i);
+            return true;
+        }
+
+        protected override bool ExtraTargetInNet(int i) { return GullInNet(i) != null; }
 
         // ================================================================ 구역: 0 = 바다 물고기(섬 둘레 바다), 1 = 섬 위의 생물
         float SeaIn { get { return islandR * 1.1f; } }
@@ -265,9 +316,10 @@ namespace FishPond
             foreach (var t in statusTexts) t.Backdrop(new Vector2(fs * 6.5f, fs * 1.0f), new Color(0.01f, 0.06f, 0.1f, 0.6f));
             for (int i = 0; i < 4; i++)
             {
-                badges[i].SetHeight(C * 0.038f);
-                badges[i].Place(Dir(PlayerDeg[i]) * C * 0.885f, PlayerTextRot(i), -3f);
-                badges[i].Backdrop(new Vector2(C * 0.25f, C * 0.13f), new Color(0.01f, 0.06f, 0.1f, 0.6f));
+                // 개수는 내 앞 「잡기!」 버튼 안쪽 아래에
+                badges[i].SetHeight(C * 0.026f);
+                badges[i].Place(Dir(PlayerDeg[i]) * C * 0.84f - Up(PlayerTextRot(i)) * C * 0.04f, PlayerTextRot(i), -3f);
+                badges[i].Backdrop(new Vector2(C * 0.16f, C * 0.08f), new Color(0.01f, 0.06f, 0.1f, 0f));
             }
         }
 
@@ -494,22 +546,14 @@ namespace FishPond
                 if (dist > R * 0.25f) want += Mathf.Sin(clock * 0.8f + a.phase) * 0.6f;
                 if (a.target != null && IsPlaying && dist < R * 0.06f) Eat(c, a, a.target);
 
-                // 뜰채를 휘두르면 놀라서 날아감
-                for (int i = 0; i < 4; i++)
+                // 뜰채를 휘두르면 놀라서 날아감 (버튼 방식은 버튼을 눌러야 쫓음)
+                for (int i = 0; i < 4 && !ButtonMode; i++)
                 {
                     var n = nets[i];
                     if (n.stunT > 0f || n.speed < 0.3f * R) continue;
                     if (Vector2.Distance(n.pos, c.pos) < NETR * 1.15f + R * gullDef.length * 0.3f)
                     {
-                        a.leaving = true;
-                        a.target = null;
-                        c.heading = Mathf.Atan2(c.pos.y - n.pos.y, c.pos.x - n.pos.x);
-                        if (IsPlaying)
-                        {
-                            shooed[i]++;
-                            NetPop(i, "훠이!", new Color(0.85f, 0.95f, 1f));
-                            sfx.Play("shoo");
-                        }
+                        ShooGull(c, a, i);
                         break;
                     }
                 }
@@ -682,7 +726,7 @@ namespace FishPond
             int best = -1, bestN = 0;
             for (int i = 0; i < 4; i++) { int s = shooed[i] + carried[i]; if (s > bestN) { bestN = s; best = i; } }
             for (int i = 0; i < 4; i++)
-                badges[i].Text = (results && i == best ? "지킴이왕!\n" : "") + "퇴치 " + shooed[i] + " · 구출 " + carried[i];
+                badges[i].Text = (results && i == best ? "지킴이왕!\n" : "") + "퇴치 " + shooed[i] + "\n구출 " + carried[i];
             string status;
             if (!hatchPhase)
             {

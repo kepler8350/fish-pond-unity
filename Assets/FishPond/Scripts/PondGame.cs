@@ -76,6 +76,26 @@ namespace FishPond
         int lastTick = 99, lastW, lastH;
 
         TrackingReceiver tracker;
+
+        // ---------------------------------------------------------------- 버튼 방식
+        /// <summary>
+        /// 버튼 방식(런처 기본): 내 색 뜰채가 바다를 저절로 돌아다니고,
+        /// 뜰채 안에 잡을 게 들어왔을 때 내 앞 버튼(통 또는 「잡기!」 원)을 누르면 잡아서 가져옵니다.
+        /// 버튼 = 숫자키 1~4 · 마우스/터치 · 센서가 찾은 손/발이 버튼 위에 들어옴.
+        /// </summary>
+        public bool ButtonMode { get { return LauncherSession.Settings.controlMode == 0; } }
+        public const float PatrolSpeed = 0.26f;   // R/초
+        public const float CarrySpeed = 1.1f;     // R/초
+        protected PressButton[] pressButtons;
+        readonly Vector2[] patrolTarget = new Vector2[4];
+        readonly float[] pressCool = new float[4];
+        readonly bool[] sensorInButton = new bool[4];
+        readonly HashSet<int> pressPointers = new HashSet<int>();
+        static readonly KeyCode[][] PressKeys =
+        {
+            new[] { KeyCode.Alpha1, KeyCode.Keypad1 }, new[] { KeyCode.Alpha2, KeyCode.Keypad2 },
+            new[] { KeyCode.Alpha3, KeyCode.Keypad3 }, new[] { KeyCode.Alpha4, KeyCode.Keypad4 },
+        };
         readonly Dictionary<int, int> grabs = new Dictionary<int, int>();
         readonly HashSet<int> knownPointers = new HashSet<int>();
         readonly HashSet<int> seenPointers = new HashSet<int>();
@@ -106,6 +126,37 @@ namespace FishPond
         protected virtual void RenderGame() { }
         /// <summary>F1 패널의 게임 고유 설정</summary>
         protected virtual void DrawGameSettings() { }
+        /// <summary>버튼 방식: 뜰채가 돌아다닐 다음 지점</summary>
+        protected virtual Vector2 PatrolPoint(int i)
+        {
+            float a = Random.value * Mathf.PI * 2f, r = Mathf.Sqrt(Random.value) * R * 0.72f;
+            return new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r;
+        }
+        /// <summary>버튼 방식: 잡은 걸 가져갈 곳 (닿으면 OnNetMoved가 넣기·구출을 처리)</summary>
+        protected virtual Vector2 DeliverPoint(int i) { return HandleAnchor(i); }
+        /// <summary>버튼 방식: 일반 잡기 전에 게임 고유 처리 (갈매기 쫓기 등). 처리했으면 true</summary>
+        protected virtual bool OnButtonPress(int i) { return false; }
+        /// <summary>버튼 방식: 잡기 말고도 누를 거리(갈매기 등)가 뜰채 안에 있는가</summary>
+        protected virtual bool ExtraTargetInNet(int i) { return false; }
+        /// <summary>내 앞 버튼 자리. 통이 있는 게임은 통, 없으면 「잡기!」 원</summary>
+        public bool ButtonAt(int i, out Vector2 pos, out float radius)
+        {
+            if (pressButtons != null && pressButtons[i] != null) { pos = pressButtons[i].pos; radius = pressButtons[i].radius; return true; }
+            return BucketSlot(i, out pos, out radius);
+        }
+        /// <summary>버튼 반짝임 (통이 있는 게임은 통을 반짝이게 재정의)</summary>
+        protected virtual void ShowButton(int i, bool ready, float dt)
+        {
+            if (pressButtons != null && pressButtons[i] != null) pressButtons[i].SetReady(ready, clock, dt);
+        }
+        protected virtual void FlashButton(int i)
+        {
+            if (pressButtons != null && pressButtons[i] != null) pressButtons[i].Flash();
+        }
+
+        /// <summary>버튼 방식일 때 원 안 좌우에 보여 줄 한 줄 안내</summary>
+        protected virtual string ButtonHint { get { return "뜰채에 들어오면 내 앞 버튼을 눌러요!"; } }
+
         /// <summary>배경 음악 이름 (Resources/FishPond/Music/이름)</summary>
         protected abstract string MusicKey { get; }
 
@@ -150,6 +201,7 @@ namespace FishPond
         {
             if (!ignoreSavedSettings) settings = PondSettings.Load(SettingsKey);
             if (LauncherSession.Active) settings.durationSec = LauncherSession.RoundSeconds;   // 런처에서 정한 한 판 시간
+            Creature.SizeScale = Mathf.Clamp(LauncherSession.Settings.itemScale, 0.3f, 3f);
             species = SpeciesCatalog.LoadOrDefault();
             baseRotations = new Dictionary<SpeciesId, Vector3>();
             foreach (var d in species) baseRotations[d.id] = d.prefabRotation;
@@ -172,6 +224,12 @@ namespace FishPond
             music = new Music(gameObject, MusicKey);
 
             CreateGameObjects();
+            Vector2 bp; float br;
+            if (!BucketSlot(0, out bp, out br))
+            {
+                pressButtons = new PressButton[4];
+                for (int i = 0; i < 4; i++) pressButtons[i] = new PressButton(i, PlayerColors[i], stage);
+            }
             Relayout();
             ApplyCalibration();
             ResetNets();
@@ -220,6 +278,9 @@ namespace FishPond
             halfW = halfH * cam.aspect;
             circleR = Mathf.Min(halfW, halfH) * 0.98f;
             LayoutGame();
+            NETR *= Mathf.Clamp(LauncherSession.Settings.netScale, 0.3f, 3f);   // 런처의 「뜰채 크기」
+            if (pressButtons != null)
+                for (int i = 0; i < 4; i++) pressButtons[i].Layout(Dir(PlayerDeg[i]) * circleR * 0.84f, circleR * 0.1f, PlayerTextRot(i));
 
             if (oldR > 0f && Mathf.Abs(oldR - R) > 1e-4f)
             {
@@ -418,7 +479,7 @@ namespace FishPond
         void LayoutHint()
         {
             var info = LauncherSession.Find(MusicKey);
-            string text = info != null ? info.desc : null;
+            string text = ButtonMode ? ButtonHint : (info != null ? info.desc : null);
             bool show = !string.IsNullOrEmpty(text);
             foreach (var t in hintTexts) t.Visible = show;
             if (!show) return;
@@ -554,12 +615,13 @@ namespace FishPond
             UpdateAmbient(dt);
             if (state != GameState.Paused)
             {
-                UpdateInput(dt);
+                if (ButtonMode) UpdateButtonInput(dt); else UpdateInput(dt);
                 UpdateNets(dt);
                 UpdateCreatures(dt);
                 UpdateGame(dt);
                 UpdateState(dt);
             }
+            UpdateButtonHighlights(dt);
             Render();
         }
 
@@ -654,6 +716,117 @@ namespace FishPond
             }
         }
 
+        // ---------------------------------------------------------------- 버튼 방식: 입력 · 저절로 다니는 뜰채 · 잡기
+        void UpdateButtonInput(float dt)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                pressCool[i] = Mathf.Max(0f, pressCool[i] - dt);
+                foreach (var k in PressKeys[i]) if (InputBridge.Down(k)) { Press(i); break; }
+            }
+
+            // 마우스·터치: 새로 누른 손가락이 버튼 위면 누름
+            InputBridge.GetPointers(pointers);
+            seenPointers.Clear();
+            foreach (var p in pointers)
+            {
+                seenPointers.Add(p.id);
+                if (pressPointers.Contains(p.id) || PointerOverPanel(p.screen)) { pressPointers.Add(p.id); continue; }
+                pressPointers.Add(p.id);
+                var sp = ScreenToStage(p.screen);
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector2 bp; float br;
+                    if (ButtonAt(i, out bp, out br) && Vector2.Distance(sp, bp) < br * 1.15f) { Press(i); break; }
+                }
+            }
+            pressPointers.RemoveWhere(id => !seenPointers.Contains(id));
+
+            // 센서: 찾은 점(손·발)이 버튼 안에 새로 들어오면 누름
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 bp; float br;
+                bool inside = false;
+                if (tracker != null && ButtonAt(i, out bp, out br))
+                    for (int j = 0; j < 4 && !inside; j++)
+                    {
+                        Vector2 vp;
+                        if (tracker.TryGet(j, 0.3, out vp) && Vector2.Distance(ViewportToStage(vp), bp) < br * 1.15f) inside = true;
+                    }
+                if (inside && !sensorInButton[i]) Press(i);
+                sensorInButton[i] = inside;
+            }
+
+            for (int i = 0; i < 4; i++) AutoMoveNet(i, dt);
+        }
+
+        void AutoMoveNet(int i, float dt)
+        {
+            var n = nets[i];
+            n.pointer = false; n.external = false;
+            if (n.stunT > 0f) { n.target = n.pos; return; }
+            Vector2 goal;
+            float spd;
+            if (n.load.Count > 0 && IsPlaying) { goal = DeliverPoint(i); spd = CarrySpeed * R; }
+            else
+            {
+                if (patrolTarget[i] == Vector2.zero || Vector2.Distance(patrolTarget[i], n.pos) < NETR * 0.4f) patrolTarget[i] = PatrolPoint(i);
+                goal = patrolTarget[i];
+                spd = PatrolSpeed * R;
+            }
+            var d = goal - n.pos;
+            float m = d.magnitude;
+            n.target = m <= spd * dt ? goal : n.pos + d / m * spd * dt;
+        }
+
+        /// <summary>뜰채 i 안에 들어온 생물 (잡을 수 있는 것만, 가까운 순)</summary>
+        protected List<Creature> CreaturesInNet(int i, bool jellies)
+        {
+            var n = nets[i];
+            var list = new List<Creature>();
+            foreach (var c in creatures)
+            {
+                if (c.state != Creature.State.Swim || c.alpha < 1f || c.fadingOut) continue;
+                if (jellies ? !c.IsJelly : (c.IsJelly || !CanBeCaught(c))) continue;
+                if (Vector2.Distance(c.pos, n.pos) < NETR * 0.9f + c.Radius(R) * 0.25f) list.Add(c);
+            }
+            list.Sort((a, b) => Vector2.Distance(a.pos, n.pos).CompareTo(Vector2.Distance(b.pos, n.pos)));
+            return list;
+        }
+
+        public void Press(int i)
+        {
+            if (!IsPlaying || pressCool[i] > 0f) return;
+            var n = nets[i];
+            if (n.stunT > 0f || n.load.Count > 0) return;
+            pressCool[i] = 0.35f;
+            FlashButton(i);
+            if (OnButtonPress(i)) return;
+            var jelly = CreaturesInNet(i, true);
+            if (jelly.Count > 0) { Sting(i, jelly[0]); return; }
+            var got = CreaturesInNet(i, false);
+            if (got.Count == 0)
+            {
+                pressCool[i] = 0.8f;   // 아무 데서나 마구 누르지 않게 잠깐 쉼
+                NetPop(i, "비었어요", new Color(0.8f, 0.9f, 0.95f));
+                sfx.Play("tick");
+                return;
+            }
+            for (int k = 0; k < got.Count && k < CAP; k++) Catch(got[k], i);
+        }
+
+        void UpdateButtonHighlights(float dt)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var n = nets[i];
+                bool ready = ButtonMode && IsPlaying && n.load.Count == 0 && n.stunT <= 0f
+                             && (CreaturesInNet(i, false).Count > 0 || ExtraTargetInNet(i));
+                n.ready = ready;
+                ShowButton(i, ready, dt);
+            }
+        }
+
         void UpdateNets(float dt)
         {
             for (int i = 0; i < 4; i++)
@@ -675,6 +848,7 @@ namespace FishPond
                 }
 
                 if (state != GameState.Playing || n.load.Count == 0) { n.fastT = 0f; continue; }
+                if (ButtonMode) { OnNetMoved(i, dt); continue; }
                 if (n.speed > ESCAPE * R)
                 {
                     n.fastT += dt;
@@ -698,7 +872,7 @@ namespace FishPond
                 c.Update(dt, this);
                 if (c.fadingOut && c.alpha <= 0f) { OnCreatureRemoved(c); c.Destroy(); creatures.RemoveAt(i); }
             }
-            if (!IsPlaying) return;
+            if (!IsPlaying || ButtonMode) return;
 
             for (int ci = 0; ci < creatures.Count; ci++)
             {
@@ -944,7 +1118,7 @@ namespace FishPond
             foreach (var ht in hintTexts)
             {
                 if (state == GameState.Results) { ht.Visible = false; continue; }
-                ht.Visible = LauncherSession.Find(MusicKey) != null;
+                ht.Visible = ButtonMode || LauncherSession.Find(MusicKey) != null;
                 ht.Alpha = state == GameState.Countdown ? 0.65f + 0.35f * Mathf.Sin(clock * 6f) : 1f;
             }
             RenderGame();

@@ -72,7 +72,10 @@ namespace FishPond
         public float lift, scaleMul = 1f;
         public bool InPond { get { return state != State.InBucket; } }
         public float HoldRequired { get { return PondGame.HOLD * def.holdMultiplier * (puffK > 0.5f ? 2f : 1f); } }
-        public float Radius(float R) { return def.length * R * size * 0.5f; }
+        /// <summary>런처의 「아이템 크기」 배율 (모든 생물·쓰레기)</summary>
+        public static float SizeScale = 1f;
+
+        public float Radius(float R) { return def.length * R * size * SizeScale * 0.5f; }
 
         static Vector2 Dir(float a) { return new Vector2(Mathf.Cos(a), Mathf.Sin(a)); }
         static float Ang(Vector2 v) { return Mathf.Atan2(v.y, v.x); }
@@ -395,8 +398,8 @@ namespace FishPond
         // ============================================================ 그리기
         void Render(float dt, PondGame g)
         {
-            float R = g.R, len = def.length * R * size;
-            float scale = R * size, z = 0f;
+            float R = g.R, len = def.length * R * size * SizeScale;
+            float scale = R * size * SizeScale, z = 0f;
             int order = 10;
             Vector2 shadowOff = new Vector2(0.18f, -0.26f) * len;
             Vector2 drawPos = pos;

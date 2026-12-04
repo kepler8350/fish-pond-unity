@@ -21,6 +21,7 @@ namespace FishPond
         protected override string SettingsKey { get { return "FishPond.Settings.v2"; } }
         public override string GameTitle { get { return "뜰채 바다"; } }
         protected override string MusicKey { get { return "FishPond"; } }
+        protected override string ButtonHint { get { return "뜰채에 물고기가 들어오면 통을 눌러요!"; } }
 
         protected override void CreateGameObjects()
         {
@@ -43,6 +44,8 @@ namespace FishPond
         }
 
         public override Vector2 HandleAnchor(int i) { return buckets[i].pos; }
+        protected override void ShowButton(int i, bool ready, float dt) { buckets[i].SetReady(ready, clock, dt); }
+        protected override void FlashButton(int i) { buckets[i].Flash(); }
 
         protected override Vector2 NetHome(int i)
         {

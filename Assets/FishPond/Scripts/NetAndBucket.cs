@@ -19,6 +19,8 @@ namespace FishPond
         public bool pointer, external;
         public readonly List<Creature> load = new List<Creature>();
         public float fastT, prog, stunT, rippleT;
+        /// <summary>버튼 방식: 지금 누르면 잡을 게 뜰채 안에 있음 (테두리가 반짝임)</summary>
+        public bool ready;
 
         readonly Transform handlePivot;
         readonly SpriteRenderer rim, fill;
@@ -86,7 +88,9 @@ namespace FishPond
             if (handlePivot.gameObject.activeSelf != showHandle) handlePivot.gameObject.SetActive(showHandle);
 
             bool flicker = stunT > 0f && Mathf.FloorToInt(time * 12f) % 2 == 0;
-            rim.color = flicker ? new Color(0.6f, 0.6f, 0.7f) : color;
+            float pulse = ready ? 0.5f + 0.5f * Mathf.Sin(time * 14f) : 0f;
+            rim.color = flicker ? new Color(0.6f, 0.6f, 0.7f) : Color.Lerp(color, Color.white, pulse * 0.8f);
+            rim.transform.localScale = Vector3.one * 2.04f * (1f + pulse * 0.08f);
             fill.color = stunT > 0f ? new Color(0.75f, 0.65f, 1f, 0.8f) : Color.white;
 
             if (prog > 0f)
@@ -124,6 +128,9 @@ namespace FishPond
         readonly GameObject go;
         readonly Transform textRoot;
         readonly FloorText score, label, rank;
+        readonly SpriteRenderer halo;
+        readonly Color color;
+        float flash;
 
         public Bucket(int id, Color color, Transform parent)
         {
@@ -131,7 +138,8 @@ namespace FishPond
             go = new GameObject("Bucket P" + (id + 1));
             go.transform.SetParent(parent, false);
 
-            Make("halo", Art.SoftCircle, new Color(color.r, color.g, color.b, 0.3f), 39, 2.9f);
+            this.color = color;
+            halo = Make("halo", Art.SoftCircle, new Color(color.r, color.g, color.b, 0.3f), 39, 2.9f);
             Make("glow", Art.Ring(0.1f), color, 40, 2.18f);
             Make("water", Art.Circle, new Color(0.07f, 0.33f, 0.4f), 41, 1.86f);
             Make("rim", Art.Ring(0.14f), new Color(0.48f, 0.34f, 0.21f), 44, 2.0f);
@@ -148,7 +156,7 @@ namespace FishPond
             rank.Visible = false;
         }
 
-        void Make(string name, Sprite sp, Color c, int order, float scale)
+        SpriteRenderer Make(string name, Sprite sp, Color c, int order, float scale)
         {
             var g = new GameObject(name);
             g.transform.SetParent(go.transform, false);
@@ -157,7 +165,19 @@ namespace FishPond
             sr.sprite = sp;
             sr.color = c;
             sr.sortingOrder = order;
+            return sr;
         }
+
+        /// <summary>버튼 방식: 뜰채에 잡을 게 있으면 통이 밝게 두근거림, 누르면 번쩍</summary>
+        public void SetReady(bool on, float time, float dt)
+        {
+            flash = Mathf.Max(0f, flash - dt * 3f);
+            float p = on ? 0.5f + 0.5f * Mathf.Sin(time * 10f) : 0f;
+            halo.color = new Color(color.r, color.g, color.b, Mathf.Clamp01(0.3f + p * 0.5f + flash));
+            halo.transform.localScale = Vector3.one * 2.9f * (1f + p * 0.12f + flash * 0.2f);
+        }
+
+        public void Flash() { flash = 1f; }
 
         public void Layout(Vector2 p, float r, float rotDeg)
         {
@@ -180,5 +200,62 @@ namespace FishPond
             rank.Visible = on;
             if (on) { rank.Text = text; rank.Color = c; }
         }
+    }
+
+    /// <summary>
+    /// 버튼 방식에서 통이 없는 게임(상어 구조대, 거북이 알 지키기)의 내 앞 버튼.
+    /// 비주얼은 반지름 1로 만들고 루트를 radius배로 스케일합니다.
+    /// </summary>
+    public class PressButton
+    {
+        public Vector2 pos;
+        public float radius = 1f;
+        readonly GameObject go;
+        readonly SpriteRenderer halo;
+        readonly Color color;
+        readonly FloorText word;
+        float flash;
+
+        public PressButton(int id, Color color, Transform parent)
+        {
+            this.color = color;
+            go = new GameObject("Button P" + (id + 1));
+            go.transform.SetParent(parent, false);
+            halo = Make("halo", Art.SoftCircle, new Color(color.r, color.g, color.b, 0.3f), 39, 2.9f);
+            Make("fill", Art.Circle, new Color(color.r * 0.35f, color.g * 0.35f, color.b * 0.35f), 41, 1.9f);
+            Make("ring", Art.Ring(0.12f), color, 44, 2.0f);
+            word = new FloorText(go.transform, "word", 46, Color.white, 0.42f);
+            word.Text = "잡기!";
+        }
+
+        SpriteRenderer Make(string name, Sprite sp, Color c, int order, float scale)
+        {
+            var g = new GameObject(name);
+            g.transform.SetParent(go.transform, false);
+            g.transform.localScale = new Vector3(scale, scale, 1f);
+            var sr = g.AddComponent<SpriteRenderer>();
+            sr.sprite = sp;
+            sr.color = c;
+            sr.sortingOrder = order;
+            return sr;
+        }
+
+        public void Layout(Vector2 p, float r, float rotDeg)
+        {
+            pos = p; radius = r;
+            go.transform.localPosition = new Vector3(p.x, p.y, -0.6f);
+            go.transform.localScale = new Vector3(r, r, 1f);
+            word.Place(new Vector2(-Mathf.Sin(rotDeg * Mathf.Deg2Rad), Mathf.Cos(rotDeg * Mathf.Deg2Rad)) * 0.45f, rotDeg, -0.05f);
+        }
+
+        public void SetReady(bool on, float time, float dt)
+        {
+            flash = Mathf.Max(0f, flash - dt * 3f);
+            float p = on ? 0.5f + 0.5f * Mathf.Sin(time * 10f) : 0f;
+            halo.color = new Color(color.r, color.g, color.b, Mathf.Clamp01(0.3f + p * 0.5f + flash));
+            halo.transform.localScale = Vector3.one * 2.9f * (1f + p * 0.12f + flash * 0.2f);
+        }
+
+        public void Flash() { flash = 1f; }
     }
 }

@@ -45,6 +45,9 @@ namespace FishPond
             public int gapSec = 15;            // 자동: 판 사이 쉬는 시간 (결과 화면 포함)
             public string selected = "0,1,2,3";
             public bool autoRunOnBoot = false; // 자동: 프로그램을 켜면 바로 자동 실행
+            public int controlMode = 0;        // 0 버튼: 뜰채가 저절로 다니고 내 앞 버튼을 눌러 잡기, 1 뜰채를 직접 움직이기
+            public float netScale = 1f;        // 뜰채 크기 배율 (0.5 ~ 2)
+            public float itemScale = 1f;       // 생물·쓰레기 크기 배율 (0.5 ~ 2)
         }
 
         static Data data;
