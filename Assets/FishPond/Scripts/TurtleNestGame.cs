@@ -672,7 +672,7 @@ namespace FishPond
             string starText = new string('★', stars) + new string('☆', 3 - stars);
             int best = -1, bestN = 0;
             for (int i = 0; i < 4; i++) { int s = shooed[i] + carried[i]; if (s > bestN) { bestN = s; best = i; } }
-            sub = starText + "  알 " + startEggs + "개 중 " + saved + "마리" + (best >= 0 ? " · 지킴이왕 " + PlayerNames[best] : "") + " · 스페이스바: 다시 하기";
+            sub = starText + "  알 " + startEggs + "개 중 " + saved + "마리" + (best >= 0 ? " · 지킴이왕 " + ColorNames[best] : "");
         }
 
         protected override void RenderGame()
@@ -682,7 +682,7 @@ namespace FishPond
             int best = -1, bestN = 0;
             for (int i = 0; i < 4; i++) { int s = shooed[i] + carried[i]; if (s > bestN) { bestN = s; best = i; } }
             for (int i = 0; i < 4; i++)
-                badges[i].Text = PlayerNames[i] + (results && i == best ? " 지킴이왕!" : "") + "\n퇴치 " + shooed[i] + " · 구출 " + carried[i];
+                badges[i].Text = (results && i == best ? "지킴이왕!\n" : "") + "퇴치 " + shooed[i] + " · 구출 " + carried[i];
             string status;
             if (!hatchPhase)
             {

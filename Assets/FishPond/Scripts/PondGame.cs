@@ -22,7 +22,10 @@ namespace FishPond
         public const float ESCAPE = 3.2f;    // 담은 채로 이보다 빠르게 휘두르면 놓침
         public const float KEYSPD = 0.85f;   // 키보드 조작 속도
 
+        /// <summary>F1 패널(운영자용)에서만 쓰는 이름. 게임 화면에는 색 이름(ColorNames)을 씁니다.</summary>
         public static readonly string[] PlayerNames = { "P1", "P2", "P3", "P4" };
+        /// <summary>게임 화면에 쓰는 자리 이름 = 통·뜰채 색</summary>
+        public static readonly string[] ColorNames = { "빨강", "노랑", "초록", "파랑" };
         public static readonly Color[] PlayerColors =
         {
             new Color(1f, 0.42f, 0.35f), new Color(1f, 0.82f, 0.25f),
@@ -909,17 +912,17 @@ namespace FishPond
             if (state == GameState.Ready)
             {
                 title = GameTitle;
-                sub = "스페이스바를 누르면 시작";
+                sub = null;
             }
             else if (state == GameState.Countdown) sub = GameTitle;
             else if (state == GameState.Results)
             {
                 ResultTitle(out title, out sub, out titleColor);
-                if (LauncherSession.Sequence && sub != null)
+                if (LauncherSession.Sequence)
                 {
                     var next = LauncherSession.NextGame;
                     int left = Mathf.Max(0, Mathf.CeilToInt(LauncherSession.GapSeconds - resultT));
-                    sub = sub.Replace("스페이스바: 다시 하기", "").TrimEnd(' ', '·') + "   다음 게임: " + (next != null ? next.title : "") + " (" + left + "초)";
+                    sub = (string.IsNullOrEmpty(sub) ? "" : sub + "   ") + "다음 게임: " + (next != null ? next.title : "") + " (" + left + "초)";
                 }
             }
             for (int i = 0; i < 2; i++)

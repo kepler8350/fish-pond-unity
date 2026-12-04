@@ -225,7 +225,7 @@ namespace FishPond
                 if (Button(new Rect(x0, y, pw - 240f, 90f), label, new Color(0.35f, 0.9f, 0.5f), n > 0) && n > 0)
                     LauncherSession.LaunchSequence();
             }
-            else GUI.Label(new Rect(x0, y, pw - 240f, 90f), "위의 게임을 누르면 스페이스바 없이 바로 시작해요", body);
+            else GUI.Label(new Rect(x0, y, pw - 240f, 90f), "위의 게임을 누르면 바로 시작해요", body);
             if (Button(new Rect(x0 + pw - 220f, y, 220f, 90f), "끝내기", new Color(0.85f, 0.45f, 0.4f))) Application.Quit();
 
             GUI.Label(new Rect(x0, H - 80f, pw, 40f),

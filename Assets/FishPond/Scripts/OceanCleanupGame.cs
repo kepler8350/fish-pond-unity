@@ -335,7 +335,7 @@ namespace FishPond
         {
             int left = TrashCount();
             int pct = trashArrived > 0 ? Mathf.RoundToInt(100f * trashCleared / Mathf.Max(1, trashCleared + left)) : 0;
-            sub = (left == 0 ? "바다가 깨끗해졌어요! " : "남은 쓰레기 " + left + "개 · ") + "함께 치운 쓰레기 " + trashCleared + "개 (" + pct + "%)   스페이스바: 다시 하기";
+            sub = (left == 0 ? "바다가 깨끗해졌어요! " : "남은 쓰레기 " + left + "개 · ") + "함께 치운 쓰레기 " + trashCleared + "개 (" + pct + "%)";
             int top = Mathf.Max(Mathf.Max(scores[0], scores[1]), Mathf.Max(scores[2], scores[3]));
             color = Color.white;
             if (top == 0) { text = "쓰레기를 못 치웠어요"; return; }
@@ -344,9 +344,9 @@ namespace FishPond
             var winners = new List<string>();
             int last = 0;
             for (int i = 0; i < 4; i++)
-                if (scores[i] == top && counts[i] == bestCount) { winners.Add(PlayerNames[i]); last = i; }
+                if (scores[i] == top && counts[i] == bestCount) { winners.Add(ColorNames[i]); last = i; }
             if (winners.Count > 1) text = string.Join(", ", winners.ToArray()) + " 공동 우승";
-            else { text = PlayerNames[last] + " 우승!"; color = PlayerColors[last]; }
+            else { text = ColorNames[last] + " 우승!"; color = PlayerColors[last]; }
         }
 
         protected override void RenderGame()

@@ -196,7 +196,7 @@ namespace FishPond
 
         protected override void ResultTitle(out string text, out string sub, out Color color)
         {
-            sub = "스페이스바: 다시 하기";
+            sub = null;
             int top = Mathf.Max(Mathf.Max(scores[0], scores[1]), Mathf.Max(scores[2], scores[3]));
             color = Color.white;
             if (top == 0) { text = "아무도 못 잡았어요"; return; }
@@ -205,9 +205,9 @@ namespace FishPond
             var winners = new List<string>();
             int last = 0;
             for (int i = 0; i < 4; i++)
-                if (scores[i] == top && counts[i] == bestCount) { winners.Add(PlayerNames[i]); last = i; }
+                if (scores[i] == top && counts[i] == bestCount) { winners.Add(ColorNames[i]); last = i; }
             if (winners.Count > 1) text = string.Join(", ", winners.ToArray()) + " 공동 우승";
-            else { text = PlayerNames[last] + " 우승!"; color = PlayerColors[last]; }
+            else { text = ColorNames[last] + " 우승!"; color = PlayerColors[last]; }
         }
 
         protected override void RenderGame()

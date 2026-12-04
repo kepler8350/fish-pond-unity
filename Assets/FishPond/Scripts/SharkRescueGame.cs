@@ -346,7 +346,7 @@ namespace FishPond
             title = total > 0 ? "물고기 " + total + "마리 구출!" : "한 마리도 못 구했어요";
             int best = -1, bestN = 0;
             for (int i = 0; i < 4; i++) if (rescued[i] > bestN) { bestN = rescued[i]; best = i; }
-            sub = "잡아먹힌 물고기 " + eaten + "마리" + (best >= 0 ? " · 구조왕 " + PlayerNames[best] : "") + " · 스페이스바: 다시 하기";
+            sub = "잡아먹힌 물고기 " + eaten + "마리" + (best >= 0 ? " · 구조왕 " + ColorNames[best] : "");
         }
 
         protected override void RenderGame()
@@ -357,7 +357,7 @@ namespace FishPond
             for (int i = 0; i < 4; i++) if (rescued[i] > bestN) { bestN = rescued[i]; best = i; }
             for (int i = 0; i < 4; i++)
             {
-                badges[i].Text = PlayerNames[i] + (results && i == best ? " 구조왕!" : "") + "\n구출 " + rescued[i];
+                badges[i].Text = (results && i == best ? "구조왕!\n" : "") + "구출 " + rescued[i];
             }
             foreach (var t in statusTexts)
             {

@@ -22,10 +22,10 @@ namespace FishPond
 
         public static readonly GameInfo[] Games =
         {
-            new GameInfo("FishPond", "뜰채 바다", "물고기를 떠서 내 통에!  (경쟁)", new Color(0.32f, 0.78f, 0.95f)),
-            new GameInfo("SharkRescue", "상어 구조대", "상어를 피해 물고기 구출  (협동)", new Color(0.98f, 0.55f, 0.45f)),
-            new GameInfo("OceanCleanup", "바다 청소대", "쓰레기를 건져 바다 청소  (경쟁)", new Color(0.45f, 0.88f, 0.55f)),
-            new GameInfo("TurtleNest", "거북이 알 지키기", "게와 갈매기에게서 알 지키기  (협동)", new Color(1f, 0.8f, 0.35f)),
+            new GameInfo("FishPond", "뜰채 바다", "물고기를 떠서 내 통에!", new Color(0.32f, 0.78f, 0.95f)),
+            new GameInfo("SharkRescue", "상어 구조대", "상어를 피해 물고기 구출", new Color(0.98f, 0.55f, 0.45f)),
+            new GameInfo("OceanCleanup", "바다 청소대", "쓰레기를 건져 바다 청소", new Color(0.45f, 0.88f, 0.55f)),
+            new GameInfo("TurtleNest", "거북이 알 지키기", "게와 갈매기에게서 알 지키기", new Color(1f, 0.8f, 0.35f)),
         };
 
         public const string LauncherScene = "Launcher";
