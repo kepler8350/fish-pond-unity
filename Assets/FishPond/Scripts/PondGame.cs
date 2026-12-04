@@ -414,13 +414,13 @@ namespace FishPond
             foreach (var t in hintTexts) t.Visible = show;
             if (!show) return;
             float C = circleR;
-            float h = Mathf.Min(C * 0.042f, C * 0.8f / Mathf.Max(8, text.Length));
+            float h = Mathf.Min(C * 0.055f, C * 0.95f / Mathf.Max(8, text.Length));
             for (int i = 0; i < 2; i++)
             {
                 hintTexts[i].Text = text;
                 hintTexts[i].SetHeight(h);
                 hintTexts[i].Place(new Vector2((i == 0 ? -1f : 1f) * C * 0.73f, 0f), i == 0 ? -90f : 90f, -3f);
-                hintTexts[i].Backdrop(new Vector2(h * text.Length * 1.05f, h * 2.1f), new Color(0.01f, 0.06f, 0.1f, 0.55f));
+                hintTexts[i].Backdrop(new Vector2(h * text.Length * 1.05f, h * 2.1f), new Color(0.01f, 0.06f, 0.1f, 0.7f));
             }
         }
 
