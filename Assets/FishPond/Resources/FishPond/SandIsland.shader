@@ -11,6 +11,8 @@ Shader "FishPond/SandIsland"
         _Size ("Island radius x/y (world)", Vector) = (1, 1, 0, 0)
         _Soft ("Edge softness", Float) = 0.06
         _Foam ("Foam color", Color) = (1, 1, 1, 0.75)
+        _FlatSand ("Flat sand color", Color) = (0.86, 0.76, 0.56, 1)
+        _Flat ("Sand flatten", Range(0,1)) = 0.45
     }
     SubShader
     {
@@ -27,8 +29,8 @@ Shader "FishPond/SandIsland"
             #include "UnityCG.cginc"
             sampler2D _MainTex;
             float4 _MainTex_ST, _Center, _Size;
-            float _Soft;
-            fixed4 _Tint, _Foam;
+            float _Soft, _Flat;
+            fixed4 _Tint, _Foam, _FlatSand;
             struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 wpos : TEXCOORD1; };
             v2f vert (appdata v)
@@ -48,7 +50,7 @@ Shader "FishPond/SandIsland"
                 float wob = sin(ang * 5.0) * 0.012 + sin(ang * 11.0 + 1.3) * 0.007 + sin(ang * 3.0 + _Time.y * 0.6) * 0.006;
                 float d = length(c) - wob;
                 if (d > 1.0 + _Soft + 0.05) discard;
-                fixed3 sand = tex2D(_MainTex, i.uv).rgb * _Tint.rgb;
+                fixed3 sand = lerp(tex2D(_MainTex, i.uv).rgb * _Tint.rgb, _FlatSand.rgb, _Flat);
                 float wet = smoothstep(0.82, 1.0, d);
                 sand *= lerp(1.0, 0.72, wet);
                 float a = 1.0 - smoothstep(1.0 - _Soft * 0.3, 1.0 + _Soft, d);

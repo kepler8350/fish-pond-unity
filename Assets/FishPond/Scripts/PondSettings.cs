@@ -15,6 +15,7 @@ namespace FishPond
         public int sharkCount = 2;       // 상어 구조대
         public int eggCount = 12;        // 거북이 알 지키기
         public float fishSpeed = 0.55f;  // 물고기 헤엄 속도 배율
+        public float floorFlat = 0.6f;   // 바닥 무늬 흐리게 (0 그대로 ~ 1 물색만). 생물이 잘 보이게
         public string flippedSpecies = ""; // 앞뒤를 뒤집어 그릴 생물 (쉼표로 구분한 SpeciesId)
 
         // 투사 보정 (둥근 화면 전체를 이동·확대·가로세로 보정)

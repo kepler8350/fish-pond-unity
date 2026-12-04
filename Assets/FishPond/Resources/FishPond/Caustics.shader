@@ -1,5 +1,7 @@
 // 물빛: 바닥 위에 깔리는 둥근 물 층.
-// 1패스: 바닥을 물색으로 곱해 물속처럼 보이게 / 2패스: 물결 빛(코스틱) 텍스처 두 장을 섞어 더함.
+// 1패스: 바닥을 물색으로 곱해 물속처럼 보이게
+// 2패스: 바닥 무늬를 고른 물색 쪽으로 섞어 흐리게 (생물·쓰레기가 바닥에 묻히지 않게, _Flat)
+// 3패스: 물결 빛(코스틱) 텍스처 두 장을 섞어 더함.
 // 생물·장식보다 뒤(z가 큼)에 있어서 깊이 테스트로 그것들 위에는 그려지지 않음.
 Shader "FishPond/Caustics"
 {
@@ -10,7 +12,9 @@ Shader "FishPond/Caustics"
         _Blend ("A→B", Range(0,1)) = 0
         _Tint ("Water tint (multiply)", Color) = (0.45, 0.78, 0.82, 1)
         _Light ("Caustic light color", Color) = (0.75, 1, 0.95, 1)
-        _Strength ("Caustic strength", Float) = 0.55
+        _Strength ("Caustic strength", Float) = 0.32
+        _FlatColor ("Flat water color", Color) = (0.08, 0.3, 0.38, 1)
+        _Flat ("Floor flatten (0 = 바닥 그대로, 1 = 물색만)", Range(0,1)) = 0.6
         _Tiling ("Caustic tiling", Float) = 3
         _Drift ("Second layer drift", Vector) = (0.013, 0.009, 0, 0)
         _Radius ("Circle radius (uv)", Float) = 1
@@ -24,8 +28,8 @@ Shader "FishPond/Caustics"
         CGINCLUDE
         #include "UnityCG.cginc"
         sampler2D _Tex0, _Tex1;
-        float _Blend, _Strength, _Tiling, _Radius;
-        fixed4 _Tint, _Light;
+        float _Blend, _Strength, _Tiling, _Radius, _Flat;
+        fixed4 _Tint, _Light, _FlatColor;
         float4 _Drift;
         struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
         struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -47,6 +51,22 @@ Shader "FishPond/Caustics"
                 float d = Dist(i.uv);
                 fixed3 tint = _Tint.rgb * lerp(1.05, 0.8, d * d);
                 return fixed4(tint * m, 1);
+            }
+            ENDCG
+        }
+        Pass
+        {
+            Blend SrcAlpha OneMinusSrcAlpha
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float m = Circle(i.uv);
+                float d = Dist(i.uv);
+                // 가운데는 조금 밝게, 가장자리는 깊게
+                fixed3 c = _FlatColor.rgb * lerp(1.15, 0.75, saturate(d * d));
+                return fixed4(c * m, lerp(1.0, _Flat, m));
             }
             ENDCG
         }

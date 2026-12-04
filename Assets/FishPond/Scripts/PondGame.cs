@@ -366,6 +366,7 @@ namespace FishPond
             causticMat.SetTexture("_Tex0", causticFrames[((i % n) + n) % n]);
             causticMat.SetTexture("_Tex1", causticFrames[(((i + 1) % n) + n) % n]);
             causticMat.SetFloat("_Blend", f - i);
+            causticMat.SetFloat("_Flat", settings.floorFlat);
         }
 
         protected MeshRenderer AddShaderWater(Material mat, float radius, int order)
@@ -475,6 +476,7 @@ namespace FishPond
         protected void BuildFloorClusters(System.Random rnd, System.Func<Vector2> spot, int clusters, float unit, bool corals)
         {
             System.Func<float> rf = () => (float)rnd.NextDouble();
+            clusters = Mathf.Max(1, Mathf.CeilToInt(clusters * 0.5f));   // 물 가운데는 생물이 잘 보이게 덜 어수선하게
             for (int c = 0; c < clusters; c++)
             {
                 var center = spot();

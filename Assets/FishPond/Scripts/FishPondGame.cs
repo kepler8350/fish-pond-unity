@@ -68,7 +68,7 @@ namespace FishPond
             AddWater(Art.Water, circleR, 1);
 
             // 헤엄치는 바다 바닥의 잔잔한 장식 (생물 아래, 흐리게)
-            for (int i = 0; i < 10; i++)
+            for (int i = 0; i < 5; i++)
             {
                 var p = Dir(rf() * 360f) * R * (0.25f + rf() * 0.65f);
                 var kind = i % 3 == 0 ? DecorKind.Starfish : i % 3 == 1 ? DecorKind.Shell : DecorKind.Rock;

@@ -57,6 +57,8 @@ namespace FishPond
             settings.creatureCount = Mathf.RoundToInt(GUILayout.HorizontalSlider(settings.creatureCount, 4, 24));
             GUILayout.Label("물고기 속도: " + Mathf.RoundToInt(settings.fishSpeed * 100f) + "%");
             settings.fishSpeed = Mathf.Round(GUILayout.HorizontalSlider(settings.fishSpeed, 0.2f, 1.5f) * 20f) / 20f;
+            GUILayout.Label("바닥 흐리게 (생물이 잘 보이게): " + Mathf.RoundToInt(settings.floorFlat * 100f) + "%");
+            settings.floorFlat = Mathf.Round(GUILayout.HorizontalSlider(settings.floorFlat, 0f, 1f) * 20f) / 20f;
             DrawGameSettings();
 
             GUILayout.Space(8);
