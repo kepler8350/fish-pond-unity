@@ -47,17 +47,36 @@ namespace FishPond
             }
         }
 
+        /// <summary>
+        /// 게임 글꼴: 아이들이 읽기 쉬운 둥글고 굵은 「주아체」(Resources/FishPond/Fonts/Jua-Regular.ttf, OFL).
+        /// 주아체에 없는 기호(· × ● 등)는 운영체제 글꼴로 대신 그립니다.
+        /// 다른 글꼴로 바꾸려면 같은 폴더에 넣고 FontResource 이름만 바꾸면 됩니다.
+        /// </summary>
+        public const string FontResource = "FishPond/Fonts/Jua-Regular";
+        static readonly string[] OsFonts =
+        {
+            "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "AppleGothic",
+            "Noto Sans CJK KR", "Noto Sans KR", "NanumGothic", "Arial"
+        };
+
+        /// <summary>주아체를 쓰는 중이면 true (이미 굵은 글꼴이라 가짜 굵게를 끔)</summary>
+        public static bool FontIsCustom { get; private set; }
+
         public static Font Font
         {
             get
             {
                 if (font == null)
                 {
-                    font = Font.CreateDynamicFontFromOSFont(new[]
+                    font = Resources.Load<Font>(FontResource);
+                    if (font != null)
                     {
-                        "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "AppleGothic",
-                        "Noto Sans CJK KR", "Noto Sans KR", "NanumGothic", "Arial"
-                    }, 96);
+                        FontIsCustom = true;
+                        var names = new List<string> { font.name };
+                        names.AddRange(OsFonts);
+                        try { font.fontNames = names.ToArray(); } catch (System.Exception) { }
+                    }
+                    else font = Font.CreateDynamicFontFromOSFont(OsFonts, 96);
                 }
                 return font;
             }

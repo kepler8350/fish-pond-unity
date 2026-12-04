@@ -17,6 +17,7 @@ namespace FishPond.EditorTools
     ///   상어 구조대 → Assets/FishPond/Scenes/SharkRescue.unity  → Builds/SharkRescue/SharkRescue.exe
     ///   바다 청소대 → Assets/FishPond/Scenes/OceanCleanup.unity → Builds/OceanCleanup/OceanCleanup.exe
     ///   거북이 알 지키기 → Assets/FishPond/Scenes/TurtleNest.unity → Builds/TurtleNest/TurtleNest.exe
+    ///   게임 런처(네 게임 포함) → Assets/FishPond/Scenes/Launcher.unity → Builds/Launcher/BadaGames.exe
     /// </summary>
     [InitializeOnLoad]
     public static class FishPondMenu
@@ -25,6 +26,8 @@ namespace FishPond.EditorTools
         public const string SharkScenePath = "Assets/FishPond/Scenes/SharkRescue.unity";
         public const string CleanupScenePath = "Assets/FishPond/Scenes/OceanCleanup.unity";
         public const string TurtleScenePath = "Assets/FishPond/Scenes/TurtleNest.unity";
+        public const string LauncherScenePath = "Assets/FishPond/Scenes/Launcher.unity";
+        static readonly string[] LauncherBuildScenes = { LauncherScenePath, ScenePath, SharkScenePath, CleanupScenePath, TurtleScenePath };
         public const string CatalogPath = "Assets/FishPond/Resources/FishPond/SpeciesCatalog.asset";
         const string FreeAssetsUrl = "https://assetstore.unity.com/3d/characters/animals/fish?free=true&orderBy=6";
 
@@ -41,6 +44,8 @@ namespace FishPond.EditorTools
             EnsureScene(SharkScenePath, typeof(SharkRescueGame), false);
             EnsureScene(CleanupScenePath, typeof(OceanCleanupGame), false);
             EnsureScene(TurtleScenePath, typeof(TurtleNestGame), false);
+            EnsureScene(LauncherScenePath, typeof(GameLauncher), false);
+            SyncBuildScenes();
             if (!string.IsNullOrEmpty(SceneManager.GetActiveScene().path)) return;
             if (File.Exists(ScenePath)) EditorSceneManager.OpenScene(ScenePath);
             else EnsureScene(ScenePath, typeof(FishPondGame), true);
@@ -62,6 +67,20 @@ namespace FishPond.EditorTools
             Debug.Log("[FishPond] 씬을 만들었습니다: " + path);
         }
 
+        /// <summary>에디터에서 런처로 Play 할 때도 게임 씬을 불러올 수 있게 빌드 목록을 맞춤 (런처가 첫 번째)</summary>
+        static void SyncBuildScenes()
+        {
+            var list = new List<EditorBuildSettingsScene>();
+            foreach (var p in LauncherBuildScenes) if (File.Exists(p)) list.Add(new EditorBuildSettingsScene(p, true));
+            var cur = EditorBuildSettings.scenes;
+            bool same = cur.Length == list.Count;
+            for (int i = 0; same && i < list.Count; i++) same = cur[i].path == list[i].path && cur[i].enabled;
+            if (!same) EditorBuildSettings.scenes = list.ToArray();
+        }
+
+        [MenuItem("Fish Pond/게임 런처 씬 열기", priority = -1)]
+        static void OpenLauncher() { OpenScene(LauncherScenePath, typeof(GameLauncher)); SyncBuildScenes(); }
+
         [MenuItem("Fish Pond/뜰채 바다 씬 열기", priority = 0)]
         static void OpenFishPond() { OpenScene(ScenePath, typeof(FishPondGame)); }
 
@@ -81,6 +100,20 @@ namespace FishPond.EditorTools
         }
 
         // ---------------------------------------------------------------- 실행파일
+        [MenuItem("Fish Pond/실행파일 만들기 - 게임 런처 (네 게임 포함)", priority = 9)]
+        public static void BuildLauncher()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            EnsureScene(ScenePath, typeof(FishPondGame), false);
+            EnsureScene(SharkScenePath, typeof(SharkRescueGame), false);
+            EnsureScene(CleanupScenePath, typeof(OceanCleanupGame), false);
+            EnsureScene(TurtleScenePath, typeof(TurtleNestGame), false);
+            EnsureScene(LauncherScenePath, typeof(GameLauncher), false);
+            SyncBuildScenes();
+            const string exe = "Builds/Launcher/BadaGames.exe";
+            if (Build("바다 놀이 게임", LauncherBuildScenes, exe)) EditorUtility.RevealInFinder(Path.GetFullPath(exe));
+        }
+
         [MenuItem("Fish Pond/실행파일 만들기 (네 게임 모두)", priority = 10)]
         public static void BuildAll()
         {
@@ -113,11 +146,13 @@ namespace FishPond.EditorTools
         [MenuItem("Fish Pond/실행파일 만들기 - 거북이 알 지키기만", priority = 14)]
         static void BuildTurtle() { EnsureScene(TurtleScenePath, typeof(TurtleNestGame), false); Build("거북이 알 지키기", TurtleScenePath, "Builds/TurtleNest/TurtleNest.exe"); }
 
-        static bool Build(string productName, string scene, string exePath)
+        static bool Build(string productName, string scene, string exePath) { return Build(productName, new[] { scene }, exePath); }
+
+        static bool Build(string productName, string[] scenes, string exePath)
         {
             var oldName = PlayerSettings.productName;
             // 이전 빌드가 중간에 멈춰 게임 이름이 남아 있으면 프로젝트 이름으로 되돌림
-            if (oldName == "뜰채 바다" || oldName == "상어 구조대" || oldName == "바다 청소대" || oldName == "거북이 알 지키기") oldName = "fish-pond-unity";
+            if (oldName == "뜰채 바다" || oldName == "상어 구조대" || oldName == "바다 청소대" || oldName == "거북이 알 지키기" || oldName == "바다 놀이 게임") oldName = "fish-pond-unity";
             var oldMode = PlayerSettings.fullScreenMode;
             try
             {
@@ -125,7 +160,7 @@ namespace FishPond.EditorTools
                 PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
                 var opts = new BuildPlayerOptions
                 {
-                    scenes = new[] { scene },
+                    scenes = scenes,
                     locationPathName = exePath,
                     target = BuildTarget.StandaloneWindows64,
                     targetGroup = BuildTargetGroup.Standalone,

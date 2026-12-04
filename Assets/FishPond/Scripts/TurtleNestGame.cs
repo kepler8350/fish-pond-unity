@@ -45,6 +45,15 @@ namespace FishPond
 
         protected override string SettingsKey { get { return "TurtleNest.Settings.v1"; } }
         public override string GameTitle { get { return "거북이 알 지키기"; } }
+        protected override string MusicKey { get { return "TurtleNest"; } }
+        static readonly string[] howTo =
+        {
+            "1. 섬 가운데 거북이 알을 지켜요",
+            "2. 게는 떠서 바다로 옮겨요",
+            "3. 갈매기는 뜰채로 쫓아요",
+            "4. 알이 깨면 아기 거북을 바다로!"
+        };
+        protected override string[] HowToPlay { get { return howTo; } }
 
         float HatchAt { get { return Mathf.Min(35f, settings.durationSec * 0.4f); } }
 

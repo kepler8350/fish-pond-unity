@@ -9,7 +9,8 @@ namespace FishPond
     /// 게임 흐름(준비→카운트다운→진행→결과), 타이머·제목 글자, 산호초 꾸미기, F1 패널을 맡습니다.
     /// 게임마다 다른 것(배치, 배경, 점수, 생물이 다닐 수 있는 구역)은 자식 클래스가 정합니다.
     ///
-    /// 키: Space 시작 · Esc 일시정지 · R 처음 화면 · F1 설정 패널 · F2 추적 보정 마커 · F11 전체화면
+    /// 키: Space 시작 · Esc 일시정지 · R 처음 화면 · F1 설정 패널 · F2 추적 보정 마커 · F10 런처로 · F11 전체화면
+    /// 씬이 열리면 스페이스바 없이 바로 카운트다운을 시작합니다.
     /// </summary>
     public abstract partial class PondGame : MonoBehaviour
     {
@@ -64,6 +65,8 @@ namespace FishPond
 
         protected FloorText[] timerTexts, titleTexts, subTexts;
         protected FloorText bigText;
+        FloorText[] howTitle, howBody;
+        Music music;
         protected float remaining, clock;
         float countT, resultT, startFlashT;
         int lastTick = 99, lastW, lastH;
@@ -99,6 +102,10 @@ namespace FishPond
         protected virtual void RenderGame() { }
         /// <summary>F1 패널의 게임 고유 설정</summary>
         protected virtual void DrawGameSettings() { }
+        /// <summary>배경 음악 이름 (Resources/FishPond/Music/이름)</summary>
+        protected abstract string MusicKey { get; }
+        /// <summary>원 바깥 좌우에 보여 줄 게임 방법 (한 줄에 짧게)</summary>
+        protected abstract string[] HowToPlay { get; }
 
         // ---------------------------------------------------------------- 생물이 다닐 수 있는 구역 (기본: 가운데 원)
         /// <summary>생물이 헤엄쳐 갈 다음 목표 지점</summary>
@@ -140,6 +147,7 @@ namespace FishPond
         protected virtual void Start()
         {
             if (!ignoreSavedSettings) settings = PondSettings.Load(SettingsKey);
+            if (LauncherSession.Active) settings.durationSec = LauncherSession.RoundSeconds;   // 런처에서 정한 한 판 시간
             species = SpeciesCatalog.LoadOrDefault();
             baseRotations = new Dictionary<SpeciesId, Vector3>();
             foreach (var d in species) baseRotations[d.id] = d.prefabRotation;
@@ -156,6 +164,11 @@ namespace FishPond
             titleTexts = new[] { new FloorText(stage, "titleA", 80, Color.white, 1f), new FloorText(stage, "titleB", 80, Color.white, 1f) };
             subTexts = new[] { new FloorText(stage, "subA", 80, subColor, 1f), new FloorText(stage, "subB", 80, subColor, 1f) };
             bigText = new FloorText(stage, "big", 82, Color.white, 1f);
+            var howColor = new Color(1f, 0.86f, 0.4f);
+            howTitle = new[] { new FloorText(stage, "howTitleA", 80, howColor, 1f), new FloorText(stage, "howTitleB", 80, howColor, 1f) };
+            howBody = new[] { new FloorText(stage, "howBodyA", 80, Color.white, 1f), new FloorText(stage, "howBodyB", 80, Color.white, 1f) };
+            foreach (var t in howBody) t.Align(TextAlignment.Left);
+            music = new Music(gameObject, MusicKey);
 
             CreateGameObjects();
             Relayout();
@@ -163,6 +176,7 @@ namespace FishPond
             ResetNets();
             if (settings.trackingEnabled) StartTracking();
             EnterReady();
+            StartGame();   // 스페이스바 없이 바로 시작
         }
 
         /// <summary>Relayout 전에 게임 고유 오브젝트를 만들 기회</summary>
@@ -389,6 +403,37 @@ namespace FishPond
             }
             bigText.SetHeight(R * 0.42f);
             bigText.Place(Vector2.zero, 0f, -3.2f);
+            LayoutHowTo();
+        }
+
+        /// <summary>
+        /// 둥근 화면 바깥 좌우(검은 부분)에 게임 방법. 왼쪽은 왼쪽에 선 사람이, 오른쪽은 오른쪽에 선 사람이 읽는 방향.
+        /// 화면이 정사각형에 가까워 자리가 없으면 숨깁니다.
+        /// </summary>
+        void LayoutHowTo()
+        {
+            var lines = HowToPlay;
+            float side = halfW - circleR;
+            bool show = lines != null && lines.Length > 0 && side > circleR * 0.25f;
+            for (int i = 0; i < 2; i++) { howTitle[i].Visible = show; howBody[i].Visible = show; }
+            if (!show) return;
+            int maxChars = 8;
+            foreach (var l in lines) maxChars = Mathf.Max(maxChars, l.Length);
+            float bh = Mathf.Min(side * 0.82f / (1.5f * 1.35f + lines.Length * 1.3f), halfH * 2f * 0.86f / maxChars);
+            float th = bh * 1.5f, bodyH = lines.Length * bh * 1.3f, block = th * 1.35f + bodyH;
+            for (int i = 0; i < 2; i++)
+            {
+                float rot = i == 0 ? -90f : 90f;
+                var up = Up(rot);
+                var c = new Vector2((i == 0 ? -1f : 1f) * (circleR + side * 0.5f), 0f);
+                var top = c + up * block * 0.5f;
+                howTitle[i].SetHeight(th);
+                howTitle[i].Text = "이렇게 놀아요!";
+                howTitle[i].Place(top - up * th * 0.6f, rot, -3f);
+                howBody[i].SetHeight(bh);
+                howBody[i].Text = string.Join("\n", lines);
+                howBody[i].Place(top - up * (th * 1.35f + bodyH * 0.5f), rot, -3f);
+            }
         }
 
         // ================================================================ 산호초 꾸미기 (두 게임 공통)
@@ -505,6 +550,7 @@ namespace FishPond
             ApplyCalibration();
             HandleKeys();
             sfx.volume = settings.volume;
+            music.Update(dt, state == GameState.Paused ? 0.35f : state == GameState.Results ? 0.7f : 1f);
 
             fx.Update(dt);
             UpdateAmbient(dt);
@@ -525,6 +571,7 @@ namespace FishPond
             if (InputBridge.Down(KeyCode.F1)) showPanel = !showPanel;
             if (InputBridge.Down(KeyCode.F2)) ToggleCalibrationMarkers();
             if (InputBridge.Down(KeyCode.F11)) Screen.fullScreen = !Screen.fullScreen;
+            if (InputBridge.Down(KeyCode.F10) || InputBridge.Down(KeyCode.Home)) { LauncherSession.BackToLauncher(); return; }
             if (InputBridge.Down(KeyCode.Space) || InputBridge.Down(KeyCode.Return))
             {
                 if (state == GameState.Ready || state == GameState.Results) StartGame();
@@ -839,7 +886,8 @@ namespace FishPond
                 }
                 case GameState.Results:
                     resultT += dt;
-                    if (resultT > 60f) EnterReady();
+                    if (LauncherSession.Sequence) { if (resultT >= LauncherSession.GapSeconds) LauncherSession.Next(); }
+                    else if (resultT > 60f) EnterReady();
                     break;
             }
         }
@@ -875,7 +923,17 @@ namespace FishPond
                 title = GameTitle;
                 sub = "스페이스바를 누르면 시작";
             }
-            else if (state == GameState.Results) ResultTitle(out title, out sub, out titleColor);
+            else if (state == GameState.Countdown) sub = GameTitle;
+            else if (state == GameState.Results)
+            {
+                ResultTitle(out title, out sub, out titleColor);
+                if (LauncherSession.Sequence && sub != null)
+                {
+                    var next = LauncherSession.NextGame;
+                    int left = Mathf.Max(0, Mathf.CeilToInt(LauncherSession.GapSeconds - resultT));
+                    sub = sub.Replace("스페이스바: 다시 하기", "").TrimEnd(' ', '·') + "   다음 게임: " + (next != null ? next.title : "") + " (" + left + "초)";
+                }
+            }
             for (int i = 0; i < 2; i++)
             {
                 titleTexts[i].Visible = title != null;

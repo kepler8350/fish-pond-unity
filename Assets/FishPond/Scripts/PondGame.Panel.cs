@@ -33,7 +33,7 @@ namespace FishPond
                 {
                     GUI.color = new Color(1f, 1f, 1f, 0.35f);
                     GUI.Label(new Rect(16f, Screen.height / s - 32f, 900f, 28f),
-                        "F1 설정 · Space 시작 · Esc 일시정지 · R 처음 화면 · F2 보정 마커 · F11 전체화면");
+                        "F1 설정 · Space 시작 · Esc 일시정지 · R 처음 화면 · F2 보정 마커 · F10 런처 · F11 전체화면");
                     GUI.color = Color.white;
                 }
                 return;
@@ -110,8 +110,13 @@ namespace FishPond
             if (GUILayout.Button(calibRoot != null ? "보정 마커 숨기기 (F2)" : "보정 마커 보이기 (F2)")) ToggleCalibrationMarkers();
 
             GUILayout.Space(8);
-            GUILayout.Label("소리 크기");
+            GUILayout.Label("효과음 크기");
             settings.volume = GUILayout.HorizontalSlider(settings.volume, 0f, 1f);
+            bool musicOn = GUILayout.Toggle(Music.Enabled, " 배경 음악");
+            if (musicOn != Music.Enabled) Music.Enabled = musicOn;
+            float mv = GUILayout.HorizontalSlider(Music.Volume, 0f, 1f);
+            if (Mathf.Abs(mv - Music.Volume) > 1e-3f) Music.Volume = mv;
+            if (LauncherSession.Active) GUILayout.Label("게임 시간은 런처에서 정한 값(" + settings.durationSec + "초)을 씁니다.");
 
             GUILayout.Space(10);
             GUILayout.BeginHorizontal();
@@ -119,6 +124,7 @@ namespace FishPond
             if (GUILayout.Button(state == GameState.Ready || state == GameState.Results ? "게임 시작" : "다시 시작")) StartGame();
             if (GUILayout.Button("처음 화면")) EnterReady();
             GUILayout.EndHorizontal();
+            if (LauncherSession.LauncherAvailable && GUILayout.Button("게임 고르기 화면으로 (F10)")) LauncherSession.BackToLauncher();
             if (GUILayout.Button("프로그램 종료")) Application.Quit();
 
             GUILayout.EndScrollView();

@@ -26,6 +26,15 @@ namespace FishPond
 
         protected override string SettingsKey { get { return "SharkRescue.Settings.v1"; } }
         public override string GameTitle { get { return "상어 구조대"; } }
+        protected override string MusicKey { get { return "SharkRescue"; } }
+        static readonly string[] howTo =
+        {
+            "1. 상어 바다의 물고기를 떠요",
+            "2. 벽 너머 산호초로 옮기면 구출!",
+            "3. 상어에 부딪히면 놓쳐요",
+            "4. 다 함께 많이 구해 봐요"
+        };
+        protected override string[] HowToPlay { get { return howTo; } }
 
         public Vector2 SharkZoneCenter { get { return new Vector2(-zoneR * 0.5f, 0f); } }
 

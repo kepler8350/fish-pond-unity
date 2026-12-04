@@ -82,3 +82,11 @@
 |---|---|
 | 엔젤피시 | Emperor Angelfish (Mikhail Nesterov) |
 | 정어리 | Sardine |
+
+## 글꼴 — SIL Open Font License 1.1
+| 용도 | 글꼴 | 제작자 | 링크 |
+|---|---|---|---|
+| 게임 글자 전체 | 주아체 (Jua) | The Jua Project Authors (우아한형제들) | https://github.com/google/fonts/tree/main/ofl/jua |
+
+## 배경 음악
+런처와 네 게임의 배경 음악(Assets/FishPond/Resources/FishPond/Music)은 `tools/music/make_music.py`로 직접 작곡·합성한 곡으로, 외부 음원을 쓰지 않았습니다.

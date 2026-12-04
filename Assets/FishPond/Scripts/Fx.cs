@@ -34,7 +34,7 @@ namespace FishPond
             var tm = g.AddComponent<TextMesh>();
             tm.font = Art.Font;
             tm.fontSize = FontSize;
-            tm.fontStyle = FontStyle.Bold;
+            tm.fontStyle = Art.FontIsCustom ? FontStyle.Normal : FontStyle.Bold;
             tm.anchor = TextAnchor.MiddleCenter;
             tm.alignment = TextAlignment.Center;
             mr.sharedMaterial = Art.Font.material;
@@ -91,6 +91,8 @@ namespace FishPond
             main.color = c;
             shadow.color = new Color(0.01f, 0.05f, 0.07f, 0.8f * c.a);
         }
+
+        public void Align(TextAlignment a) { main.alignment = a; shadow.alignment = a; }
 
         public void Place(Vector2 pos, float rotDeg, float z)
         {
