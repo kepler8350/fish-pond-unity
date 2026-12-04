@@ -15,7 +15,7 @@ namespace FishPond
         readonly List<Transform> bubbles = new List<Transform>();
         readonly List<float> bubbleSpeed = new List<float>();
 
-        GUIStyle title, header, body, small, bigButton, cardTitle, cardDesc, pill;
+        GUIStyle title, header, body, small, bigButton, btnOn, btnOff, cardTitle, cardDesc, pill;
         Texture2D white;
 
         void Start()
@@ -101,6 +101,10 @@ namespace FishPond
             small.normal.textColor = new Color(0.8f, 0.92f, 0.95f);
             bigButton = new GUIStyle(GUI.skin.button) { font = f, fontSize = 34 };
             bigButton.normal.textColor = bigButton.hover.textColor = bigButton.active.textColor = Color.white;
+            btnOn = new GUIStyle(GUI.skin.label) { font = f, fontSize = 34, alignment = TextAnchor.MiddleCenter };
+            btnOn.normal.textColor = Color.white;
+            btnOff = new GUIStyle(btnOn);
+            btnOff.normal.textColor = new Color(0.62f, 0.72f, 0.76f);
             cardTitle = new GUIStyle(GUI.skin.label) { font = f, fontSize = 46, alignment = TextAnchor.MiddleCenter };
             cardTitle.normal.textColor = Color.white;
             cardDesc = new GUIStyle(cardTitle) { fontSize = 26 };
@@ -117,13 +121,15 @@ namespace FishPond
             GUI.color = old;
         }
 
+        /// <summary>켜진 버튼은 색이 꽉 차고, 꺼진 버튼은 어둡게</summary>
         bool Button(Rect r, string text, Color c, bool on = true)
         {
-            var old = GUI.backgroundColor;
-            GUI.backgroundColor = on ? c : new Color(0.35f, 0.42f, 0.46f);
-            bool hit = GUI.Button(r, text, bigButton);
-            GUI.backgroundColor = old;
-            return hit;
+            bool hover = r.Contains(Event.current.mousePosition);
+            Fill(r, on ? new Color(c.r * 0.7f, c.g * 0.7f, c.b * 0.7f, 0.97f) : new Color(0.1f, 0.17f, 0.22f, 0.92f));
+            if (on) Fill(new Rect(r.x, r.yMax - 6f, r.width, 6f), c);
+            if (hover) Fill(r, new Color(1f, 1f, 1f, 0.1f));
+            GUI.Label(r, text, on ? btnOn : btnOff);
+            return GUI.Button(r, GUIContent.none, GUIStyle.none);
         }
 
         void OnGUI()
