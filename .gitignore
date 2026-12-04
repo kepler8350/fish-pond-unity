@@ -36,11 +36,13 @@
 sysinfo.txt
 crashlytics-buildinfo*
 
-# Asset Store 에셋은 재배포 금지라 저장소에 올리지 않습니다.
-# Assets/ 아래에서는 우리 코드(FishPond)만 올리고, 가져온 에셋 폴더는 모두 제외합니다.
+# Asset Store 에셋(엔젤피시·정어리 등)은 재배포 금지라 저장소에 올리지 않습니다 (공개 저장소).
+# Assets/ 아래에서는 우리 코드(FishPond)와 Sketchfab 3D 모델(CC BY 4.0, CREDITS.md에 출처 표기)만 올립니다.
 /Assets/*
 !/Assets/FishPond/
 !/Assets/FishPond.meta
+!/Assets/Sketchfab/
+!/Assets/Sketchfab.meta
 
 # 추적기
 __pycache__/
