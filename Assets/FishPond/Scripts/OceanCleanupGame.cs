@@ -5,8 +5,8 @@ namespace FishPond
 {
     /// <summary>
     /// 게임 3 · 바다 청소대 — 떠다니는 쓰레기를 뜰채로 건져 자기 통에 넣는 4인 경쟁.
-    ///  · 쓰레기: 종류마다 1~5점 (그물·타이어가 무겁고 점수 큼)
-    ///  · 물고기를 건져 통에 넣으면 -2점, 물고기는 다시 바다로 돌아감
+    ///  · 통에 넣은 쓰레기 개수로 순위 (점수 없음)
+    ///  · 물고기를 건져 통에 넣으면 1개 빠지고, 물고기는 다시 바다로 돌아감
     ///  · 쓰레기가 많을수록 바다 건강이 떨어지고 산호가 칙칙하게 시듦 → 치우면 다시 살아남
     ///  · 마지막 15초는 새 쓰레기가 들어오지 않음. 다 치우면 "바다가 깨끗해졌어요!"
     /// 배치는 뜰채 바다와 같음: 가운데 바다, 바깥 산호초 고리, 대각선 4곳 수거통.
@@ -18,9 +18,9 @@ namespace FishPond
         float bucketR;
 
         readonly List<Creature>[] inBucket = { new List<Creature>(), new List<Creature>(), new List<Creature>(), new List<Creature>() };
-        readonly int[] scores = new int[4], counts = new int[4];
+        readonly int[] counts = new int[4];
 
-        const int FishPenalty = 2;
+        const int FishPenalty = 1;   // 물고기를 통에 넣으면 치운 개수에서 빠짐
         const float CalmTail = 15f;        // 마지막 몇 초는 새 쓰레기 없음
         const int MaxTrash = 22;
 
@@ -237,13 +237,12 @@ namespace FishPond
         {
             var n = nets[i];
             if (n.load.Count == 0) return;
-            int pts = 0, trashIn = 0, fishBack = 0;
+            int trashIn = 0, fishBack = 0;
             var b = buckets[i];
             foreach (var c in n.load)
             {
                 if (c.IsTrash)
                 {
-                    pts += c.def.points;
                     trashIn++;
                     trashCleared++;
                     c.ToBucket(i);
@@ -251,14 +250,13 @@ namespace FishPond
                 }
                 else
                 {
-                    // 물고기는 통에 넣지 않고 바다로 돌려보냄 + 감점
-                    pts -= FishPenalty;
+                    // 물고기는 통에 넣지 않고 바다로 돌려보냄, 개수 하나 빠짐
                     fishBack++;
                     c.StartFly(-b.pos.normalized * R * 3.5f, this);
                 }
             }
-            counts[i] += trashIn;
-            scores[i] = Mathf.Max(0, scores[i] + pts);
+            int delta = trashIn - fishBack * FishPenalty;
+            counts[i] = Mathf.Max(0, counts[i] + delta);
             n.load.Clear();
             while (inBucket[i].Count > 8)
             {
@@ -270,13 +268,13 @@ namespace FishPond
             var at = b.pos + Up(b.textRot) * b.radius * 1.35f;
             if (fishBack > 0)
             {
-                fx.Pop(at, pts >= 0 ? "+" + pts : pts.ToString(), new Color(1f, 0.45f, 0.4f), b.textRot, b.radius * 0.5f);
+                fx.Pop(at, delta >= 0 ? "+" + delta : delta.ToString(), new Color(1f, 0.45f, 0.4f), b.textRot, b.radius * 0.5f);
                 fx.Pop(b.pos - Up(b.textRot) * b.radius * 1.6f, "물고기는 놓아줘요!", new Color(1f, 0.6f, 0.5f), b.textRot, b.radius * 0.32f);
                 sfx.Play("drop");
             }
             else
             {
-                fx.Pop(at, "+" + pts, PlayerColors[i], b.textRot, b.radius * 0.5f);
+                fx.Pop(at, "+" + delta, PlayerColors[i], b.textRot, b.radius * 0.5f);
                 sfx.Play("deposit");
             }
             fx.Ripple(b.pos, b.radius * 1.1f, Color.white);
@@ -294,7 +292,7 @@ namespace FishPond
         void ResetRound()
         {
             ClearBuckets();
-            for (int i = 0; i < 4; i++) { scores[i] = 0; counts[i] = 0; buckets[i].SetRank(null, Color.white); }
+            for (int i = 0; i < 4; i++) { counts[i] = 0; buckets[i].SetRank(null, Color.white); }
             trashCleared = 0; trashArrived = 0; cleanCelebrated = false;
             trashT = 2f; fishT = 0f;
         }
@@ -326,8 +324,8 @@ namespace FishPond
             {
                 int better = 0;
                 for (int j = 0; j < 4; j++)
-                    if (scores[j] > scores[i] || (scores[j] == scores[i] && counts[j] > counts[i])) better++;
-                buckets[i].SetRank((better + 1) + "등", better == 0 && scores[i] > 0 ? PlayerColors[i] : Color.white);
+                    if (counts[j] > counts[i]) better++;
+                buckets[i].SetRank((better + 1) + "등", better == 0 && counts[i] > 0 ? PlayerColors[i] : Color.white);
             }
         }
 
@@ -336,22 +334,20 @@ namespace FishPond
             int left = TrashCount();
             int pct = trashArrived > 0 ? Mathf.RoundToInt(100f * trashCleared / Mathf.Max(1, trashCleared + left)) : 0;
             sub = (left == 0 ? "바다가 깨끗해졌어요! " : "남은 쓰레기 " + left + "개 · ") + "함께 치운 쓰레기 " + trashCleared + "개 (" + pct + "%)";
-            int top = Mathf.Max(Mathf.Max(scores[0], scores[1]), Mathf.Max(scores[2], scores[3]));
+            int top = Mathf.Max(Mathf.Max(counts[0], counts[1]), Mathf.Max(counts[2], counts[3]));
             color = Color.white;
             if (top == 0) { text = "쓰레기를 못 치웠어요"; return; }
-            int bestCount = -1;
-            for (int i = 0; i < 4; i++) if (scores[i] == top) bestCount = Mathf.Max(bestCount, counts[i]);
             var winners = new List<string>();
             int last = 0;
             for (int i = 0; i < 4; i++)
-                if (scores[i] == top && counts[i] == bestCount) { winners.Add(ColorNames[i]); last = i; }
+                if (counts[i] == top) { winners.Add(ColorNames[i]); last = i; }
             if (winners.Count > 1) text = string.Join(", ", winners.ToArray()) + " 공동 우승";
             else { text = ColorNames[last] + " 우승!"; color = PlayerColors[last]; }
         }
 
         protected override void RenderGame()
         {
-            for (int i = 0; i < 4; i++) buckets[i].SetScore(scores[i], counts[i], "개");
+            for (int i = 0; i < 4; i++) buckets[i].SetCount(counts[i], "개");
             int pct = Mathf.RoundToInt(health * 100f);
             string label = "바다 건강 " + pct + "%";
             var col = Color.Lerp(new Color(1f, 0.45f, 0.35f), new Color(0.5f, 1f, 0.75f), health);

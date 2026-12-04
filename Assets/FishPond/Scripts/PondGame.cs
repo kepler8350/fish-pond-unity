@@ -68,6 +68,7 @@ namespace FishPond
 
         protected FloorText[] timerTexts, titleTexts, subTexts;
         protected FloorText bigText;
+        FloorText[] nameTexts;
         FloorText[] hintTexts;
         Music music;
         protected float remaining, clock;
@@ -165,6 +166,7 @@ namespace FishPond
             titleTexts = new[] { new FloorText(stage, "titleA", 80, Color.white, 1f), new FloorText(stage, "titleB", 80, Color.white, 1f) };
             subTexts = new[] { new FloorText(stage, "subA", 80, subColor, 1f), new FloorText(stage, "subB", 80, subColor, 1f) };
             bigText = new FloorText(stage, "big", 82, Color.white, 1f);
+            nameTexts = new[] { new FloorText(stage, "nameA", 80, new Color(1f, 0.9f, 0.55f), 1f), new FloorText(stage, "nameB", 80, new Color(1f, 0.9f, 0.55f), 1f) };
             var hintColor = new Color(1f, 0.9f, 0.55f);
             hintTexts = new[] { new FloorText(stage, "hintA", 80, hintColor, 1f), new FloorText(stage, "hintB", 80, hintColor, 1f) };
             music = new Music(gameObject, MusicKey);
@@ -396,10 +398,13 @@ namespace FishPond
             for (int i = 0; i < 2; i++)
             {
                 float sgn = i == 0 ? -1f : 1f, rot = i == 0 ? 0f : 180f;
-                titleTexts[i].SetHeight(R * 0.2f);
-                titleTexts[i].Place(new Vector2(0f, sgn * R * 0.14f), rot, -3f);
+                titleTexts[i].SetHeight(R * 0.27f);
+                titleTexts[i].Place(new Vector2(0f, sgn * R * 0.17f), rot, -3f);
                 subTexts[i].SetHeight(R * 0.065f);
-                subTexts[i].Place(new Vector2(0f, sgn * R * 0.36f), rot, -3f);
+                subTexts[i].Place(new Vector2(0f, sgn * R * 0.4f), rot, -3f);
+                // 카운트다운 동안 보이는 게임 이름 (가운데 숫자 위아래)
+                nameTexts[i].SetHeight(R * 0.2f);
+                nameTexts[i].Place(new Vector2(0f, sgn * R * 0.4f), rot, -3f);
             }
             bigText.SetHeight(R * 0.42f);
             bigText.Place(Vector2.zero, 0f, -3.2f);
@@ -914,7 +919,6 @@ namespace FishPond
                 title = GameTitle;
                 sub = null;
             }
-            else if (state == GameState.Countdown) sub = GameTitle;
             else if (state == GameState.Results)
             {
                 ResultTitle(out title, out sub, out titleColor);
@@ -925,6 +929,8 @@ namespace FishPond
                     sub = (string.IsNullOrEmpty(sub) ? "" : sub + "   ") + "다음 게임: " + (next != null ? next.title : "") + " (" + left + "초)";
                 }
             }
+            bool showName = state == GameState.Countdown || (state == GameState.Playing && remaining > settings.durationSec - 2.5f);
+            foreach (var nt in nameTexts) { nt.Visible = showName; if (showName) nt.Text = GameTitle; }
             for (int i = 0; i < 2; i++)
             {
                 titleTexts[i].Visible = title != null;

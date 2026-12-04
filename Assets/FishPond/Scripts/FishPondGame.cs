@@ -15,7 +15,7 @@ namespace FishPond
 
         readonly List<Creature>[] inBucket = { new List<Creature>(), new List<Creature>(), new List<Creature>(), new List<Creature>() };
         readonly List<float> spawnQueue = new List<float>();
-        readonly int[] scores = new int[4], counts = new int[4];
+        readonly int[] counts = new int[4];
         SpeciesDef jellyDef;
 
         protected override string SettingsKey { get { return "FishPond.Settings.v2"; } }
@@ -132,16 +132,14 @@ namespace FishPond
         void Deposit(int i)
         {
             var n = nets[i];
-            int pts = 0;
+            int got = n.load.Count;
             foreach (var c in n.load)
             {
-                pts += c.def.points;
                 c.ToBucket(i);
                 inBucket[i].Add(c);
                 spawnQueue.Add(Random.Range(1f, 2.2f));
             }
-            counts[i] += n.load.Count;
-            scores[i] += pts;
+            counts[i] += got;
             n.load.Clear();
             while (inBucket[i].Count > 8)
             {
@@ -151,7 +149,7 @@ namespace FishPond
                 old.Destroy();
             }
             var b = buckets[i];
-            fx.Pop(b.pos + Up(b.textRot) * b.radius * 1.35f, "+" + pts, PlayerColors[i], b.textRot, b.radius * 0.5f);
+            fx.Pop(b.pos + Up(b.textRot) * b.radius * 1.35f, "+" + got, PlayerColors[i], b.textRot, b.radius * 0.5f);
             fx.Ripple(b.pos, b.radius * 1.1f, Color.white);
             sfx.Play("deposit");
         }
@@ -171,48 +169,46 @@ namespace FishPond
             ClearBuckets();
             ClearCreatures();
             spawnQueue.Clear();
-            for (int i = 0; i < 4; i++) { scores[i] = 0; counts[i] = 0; buckets[i].SetRank(null, Color.white); }
+            for (int i = 0; i < 4; i++) { counts[i] = 0; buckets[i].SetRank(null, Color.white); }
             for (int i = 0; i < settings.creatureCount; i++) Spawn(PickAny());
         }
 
         protected override void OnEnterReady()
         {
             ClearBuckets();
-            for (int i = 0; i < 4; i++) { scores[i] = 0; counts[i] = 0; buckets[i].SetRank(null, Color.white); }
+            for (int i = 0; i < 4; i++) { counts[i] = 0; buckets[i].SetRank(null, Color.white); }
             if (creatures.Count == 0) for (int i = 0; i < settings.creatureCount; i++) Spawn(PickAny());
         }
 
         protected override void OnEndGame()
         {
-            // 점수가 같으면 마릿수가 많은 쪽이 앞섭니다.
+            // 통에 넣은 마릿수로 순위
             for (int i = 0; i < 4; i++)
             {
                 int better = 0;
                 for (int j = 0; j < 4; j++)
-                    if (scores[j] > scores[i] || (scores[j] == scores[i] && counts[j] > counts[i])) better++;
-                buckets[i].SetRank((better + 1) + "등", better == 0 && scores[i] > 0 ? PlayerColors[i] : Color.white);
+                    if (counts[j] > counts[i]) better++;
+                buckets[i].SetRank((better + 1) + "등", better == 0 && counts[i] > 0 ? PlayerColors[i] : Color.white);
             }
         }
 
         protected override void ResultTitle(out string text, out string sub, out Color color)
         {
             sub = null;
-            int top = Mathf.Max(Mathf.Max(scores[0], scores[1]), Mathf.Max(scores[2], scores[3]));
+            int top = Mathf.Max(Mathf.Max(counts[0], counts[1]), Mathf.Max(counts[2], counts[3]));
             color = Color.white;
             if (top == 0) { text = "아무도 못 잡았어요"; return; }
-            int bestCount = -1;
-            for (int i = 0; i < 4; i++) if (scores[i] == top) bestCount = Mathf.Max(bestCount, counts[i]);
             var winners = new List<string>();
             int last = 0;
             for (int i = 0; i < 4; i++)
-                if (scores[i] == top && counts[i] == bestCount) { winners.Add(ColorNames[i]); last = i; }
+                if (counts[i] == top) { winners.Add(ColorNames[i]); last = i; }
             if (winners.Count > 1) text = string.Join(", ", winners.ToArray()) + " 공동 우승";
             else { text = ColorNames[last] + " 우승!"; color = PlayerColors[last]; }
         }
 
         protected override void RenderGame()
         {
-            for (int i = 0; i < 4; i++) buckets[i].SetScore(scores[i], counts[i]);
+            for (int i = 0; i < 4; i++) buckets[i].SetCount(counts[i]);
         }
 
         protected override void DrawGameSettings()

@@ -167,10 +167,11 @@ namespace FishPond
             textRoot.localRotation = Quaternion.Euler(0, 0, rotDeg);
         }
 
-        public void SetScore(int points, int count, string unit = "마리")
+        /// <summary>통 가운데 큰 숫자 = 넣은 개수, 아래 작은 글자 = 단위</summary>
+        public void SetCount(int count, string unit = "마리")
         {
-            score.Text = points.ToString();
-            label.Text = count + unit;
+            score.Text = count.ToString();
+            label.Text = unit;
         }
 
         public void SetRank(string text, Color c)
