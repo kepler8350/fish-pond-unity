@@ -69,13 +69,9 @@ namespace FishPond
                 if (font == null)
                 {
                     font = Resources.Load<Font>(FontResource);
-                    if (font != null)
-                    {
-                        FontIsCustom = true;
-                        var names = new List<string> { font.name };
-                        names.AddRange(OsFonts);
-                        try { font.fontNames = names.ToArray(); } catch (System.Exception) { }
-                    }
+                    // 주의: 여기서 font.fontNames를 바꾸면 Unity가 이름으로 OS 글꼴을 찾아 맑은 고딕으로 그려 버림.
+                    // 없는 기호의 대체 글꼴은 가져오기 설정(FishPondImport)에서 지정합니다.
+                    if (font != null) FontIsCustom = true;
                     else font = Font.CreateDynamicFontFromOSFont(OsFonts, 96);
                 }
                 return font;

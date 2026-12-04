@@ -34,15 +34,6 @@ namespace FishPond
         protected override string SettingsKey { get { return "OceanCleanup.Settings.v1"; } }
         public override string GameTitle { get { return "바다 청소대"; } }
         protected override string MusicKey { get { return "OceanCleanup"; } }
-        static readonly string[] howTo =
-        {
-            "1. 떠다니는 쓰레기를 떠요",
-            "2. 내 색깔 통에 넣으면 점수",
-            "3. 그물과 타이어는 점수가 커요",
-            "4. 물고기를 넣으면 2점 빼요",
-            "5. 치울수록 산호가 살아나요"
-        };
-        protected override string[] HowToPlay { get { return howTo; } }
 
         protected override void CreateGameObjects()
         {

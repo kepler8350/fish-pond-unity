@@ -1,3 +1,4 @@
+using System;
 using UnityEditor;
 
 namespace FishPond.EditorTools
@@ -9,6 +10,22 @@ namespace FishPond.EditorTools
     /// </summary>
     public class FishPondImport : AssetPostprocessor
     {
+        const string FontPath = "Assets/FishPond/Resources/FishPond/Fonts/Jua-Regular.ttf";
+        static readonly string[] FontNames = { "Jua", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Noto Sans CJK KR", "NanumGothic", "Arial" };
+
+        /// <summary>글꼴 가져오기 설정에 대체 글꼴이 없으면 한 번 넣고 다시 가져옴</summary>
+        [InitializeOnLoadMethod]
+        static void EnsureFontFallback()
+        {
+            EditorApplication.delayCall += () =>
+            {
+                var fi = AssetImporter.GetAtPath(FontPath) as TrueTypeFontImporter;
+                if (fi == null || Array.IndexOf(fi.fontNames ?? new string[0], "Malgun Gothic") >= 0) return;
+                fi.fontNames = FontNames;
+                fi.SaveAndReimport();
+            };
+        }
+
         void OnPreprocessAsset()
         {
             if (!assetPath.Contains("/Resources/FishPond/Fonts/")) return;
@@ -16,7 +33,7 @@ namespace FishPond.EditorTools
             if (fi == null) return;
             fi.fontTextureCase = FontTextureCase.Dynamic;
             fi.includeFontData = true;
-            fi.fontNames = new[] { "Jua", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Noto Sans CJK KR", "NanumGothic", "Arial" };
+            fi.fontNames = FontNames;
         }
 
         void OnPreprocessAudio()

@@ -21,15 +21,6 @@ namespace FishPond
         protected override string SettingsKey { get { return "FishPond.Settings.v2"; } }
         public override string GameTitle { get { return "뜰채 바다"; } }
         protected override string MusicKey { get { return "FishPond"; } }
-        static readonly string[] howTo =
-        {
-            "1. 뜰채를 물고기 위에 멈춰요",
-            "2. 잠깐 기다리면 쏙! 잡혀요",
-            "3. 내 색깔 통에 넣으면 점수",
-            "4. 너무 빨리 휘두르면 놓쳐요",
-            "5. 해파리는 피해요, 찌릿!"
-        };
-        protected override string[] HowToPlay { get { return howTo; } }
 
         protected override void CreateGameObjects()
         {

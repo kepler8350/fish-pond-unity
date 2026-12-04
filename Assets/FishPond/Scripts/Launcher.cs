@@ -29,6 +29,12 @@ namespace FishPond
         };
 
         public const string LauncherScene = "Launcher";
+
+        public static GameInfo Find(string scene)
+        {
+            foreach (var g in Games) if (g.scene == scene) return g;
+            return null;
+        }
         const string Key = "FishPond.Launcher.v1";
 
         [Serializable]

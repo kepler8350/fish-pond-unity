@@ -65,7 +65,7 @@ namespace FishPond
 
         protected FloorText[] timerTexts, titleTexts, subTexts;
         protected FloorText bigText;
-        FloorText[] howTitle, howBody;
+        FloorText[] hintTexts;
         Music music;
         protected float remaining, clock;
         float countT, resultT, startFlashT;
@@ -104,8 +104,6 @@ namespace FishPond
         protected virtual void DrawGameSettings() { }
         /// <summary>배경 음악 이름 (Resources/FishPond/Music/이름)</summary>
         protected abstract string MusicKey { get; }
-        /// <summary>원 바깥 좌우에 보여 줄 게임 방법 (한 줄에 짧게)</summary>
-        protected abstract string[] HowToPlay { get; }
 
         // ---------------------------------------------------------------- 생물이 다닐 수 있는 구역 (기본: 가운데 원)
         /// <summary>생물이 헤엄쳐 갈 다음 목표 지점</summary>
@@ -164,10 +162,8 @@ namespace FishPond
             titleTexts = new[] { new FloorText(stage, "titleA", 80, Color.white, 1f), new FloorText(stage, "titleB", 80, Color.white, 1f) };
             subTexts = new[] { new FloorText(stage, "subA", 80, subColor, 1f), new FloorText(stage, "subB", 80, subColor, 1f) };
             bigText = new FloorText(stage, "big", 82, Color.white, 1f);
-            var howColor = new Color(1f, 0.86f, 0.4f);
-            howTitle = new[] { new FloorText(stage, "howTitleA", 80, howColor, 1f), new FloorText(stage, "howTitleB", 80, howColor, 1f) };
-            howBody = new[] { new FloorText(stage, "howBodyA", 80, Color.white, 1f), new FloorText(stage, "howBodyB", 80, Color.white, 1f) };
-            foreach (var t in howBody) t.Align(TextAlignment.Left);
+            var hintColor = new Color(1f, 0.9f, 0.55f);
+            hintTexts = new[] { new FloorText(stage, "hintA", 80, hintColor, 1f), new FloorText(stage, "hintB", 80, hintColor, 1f) };
             music = new Music(gameObject, MusicKey);
 
             CreateGameObjects();
@@ -235,6 +231,7 @@ namespace FishPond
             livingDecor.Clear();
             BuildEnvironment();
             LayoutTexts();
+            LayoutHint();
         }
 
         protected virtual void OnRescale(float k) { }
@@ -403,36 +400,27 @@ namespace FishPond
             }
             bigText.SetHeight(R * 0.42f);
             bigText.Place(Vector2.zero, 0f, -3.2f);
-            LayoutHowTo();
         }
 
         /// <summary>
-        /// 둥근 화면 바깥 좌우(검은 부분)에 게임 방법. 왼쪽은 왼쪽에 선 사람이, 오른쪽은 오른쪽에 선 사람이 읽는 방향.
-        /// 화면이 정사각형에 가까워 자리가 없으면 숨깁니다.
+        /// 처음 하는 사람을 위한 한 줄 설명 (런처의 게임 설명과 같은 글).
+        /// 둥근 화면 안 좌우, 타이머 바로 안쪽에 세로로 놓아 양쪽에 선 사람이 읽기 좋게.
         /// </summary>
-        void LayoutHowTo()
+        void LayoutHint()
         {
-            var lines = HowToPlay;
-            float side = halfW - circleR;
-            bool show = lines != null && lines.Length > 0 && side > circleR * 0.25f;
-            for (int i = 0; i < 2; i++) { howTitle[i].Visible = show; howBody[i].Visible = show; }
+            var info = LauncherSession.Find(MusicKey);
+            string text = info != null ? info.desc : null;
+            bool show = !string.IsNullOrEmpty(text);
+            foreach (var t in hintTexts) t.Visible = show;
             if (!show) return;
-            int maxChars = 8;
-            foreach (var l in lines) maxChars = Mathf.Max(maxChars, l.Length);
-            float bh = Mathf.Min(side * 0.82f / (1.5f * 1.35f + lines.Length * 1.3f), halfH * 2f * 0.86f / maxChars);
-            float th = bh * 1.5f, bodyH = lines.Length * bh * 1.3f, block = th * 1.35f + bodyH;
+            float C = circleR;
+            float h = Mathf.Min(C * 0.042f, C * 0.8f / Mathf.Max(8, text.Length));
             for (int i = 0; i < 2; i++)
             {
-                float rot = i == 0 ? -90f : 90f;
-                var up = Up(rot);
-                var c = new Vector2((i == 0 ? -1f : 1f) * (circleR + side * 0.5f), 0f);
-                var top = c + up * block * 0.5f;
-                howTitle[i].SetHeight(th);
-                howTitle[i].Text = "이렇게 놀아요!";
-                howTitle[i].Place(top - up * th * 0.6f, rot, -3f);
-                howBody[i].SetHeight(bh);
-                howBody[i].Text = string.Join("\n", lines);
-                howBody[i].Place(top - up * (th * 1.35f + bodyH * 0.5f), rot, -3f);
+                hintTexts[i].Text = text;
+                hintTexts[i].SetHeight(h);
+                hintTexts[i].Place(new Vector2((i == 0 ? -1f : 1f) * C * 0.73f, 0f), i == 0 ? -90f : 90f, -3f);
+                hintTexts[i].Backdrop(new Vector2(h * text.Length * 1.05f, h * 2.1f), new Color(0.01f, 0.06f, 0.1f, 0.55f));
             }
         }
 
@@ -940,6 +928,13 @@ namespace FishPond
                 subTexts[i].Visible = sub != null;
                 if (title != null) { titleTexts[i].Text = title; titleTexts[i].Color = titleColor; }
                 if (sub != null) subTexts[i].Text = sub;
+            }
+            // 한 줄 설명: 결과 화면에서는 숨기고, 카운트다운 동안은 살짝 깜빡여 눈에 띄게
+            foreach (var ht in hintTexts)
+            {
+                if (state == GameState.Results) { ht.Visible = false; continue; }
+                ht.Visible = LauncherSession.Find(MusicKey) != null;
+                ht.Alpha = state == GameState.Countdown ? 0.65f + 0.35f * Mathf.Sin(clock * 6f) : 1f;
             }
             RenderGame();
         }
