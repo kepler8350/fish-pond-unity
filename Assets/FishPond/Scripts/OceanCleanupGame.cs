@@ -345,7 +345,7 @@ namespace FishPond
             int last = 0;
             for (int i = 0; i < 4; i++)
                 if (scores[i] == top && counts[i] == bestCount) { winners.Add(PlayerNames[i]); last = i; }
-            if (winners.Count > 1) text = string.Join(" · ", winners.ToArray()) + " 공동 우승";
+            if (winners.Count > 1) text = string.Join(", ", winners.ToArray()) + " 공동 우승";
             else { text = PlayerNames[last] + " 우승!"; color = PlayerColors[last]; }
         }
 

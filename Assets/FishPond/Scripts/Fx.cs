@@ -65,6 +65,7 @@ namespace FishPond
             get { return main.text; }
             set
             {
+                value = Art.SafeText(value);
                 if (main.text == value) return;
                 main.text = value;
                 shadow.text = value;

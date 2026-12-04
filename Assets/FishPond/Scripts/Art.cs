@@ -59,6 +59,17 @@ namespace FishPond
             "Noto Sans CJK KR", "Noto Sans KR", "NanumGothic", "Arial"
         };
 
+        /// <summary>
+        /// 주아체에 없는 기호를 비슷한 글자로 바꿈 (없는 글자는 빈칸으로 나오므로).
+        /// · → |, × → x, ● → O, ○ → -
+        /// </summary>
+        public static string SafeText(string s)
+        {
+            if (!FontIsCustom || string.IsNullOrEmpty(s)) return s;
+            if (s.IndexOf('·') < 0 && s.IndexOf('×') < 0 && s.IndexOf('●') < 0 && s.IndexOf('○') < 0) return s;
+            return s.Replace(" · ", "  |  ").Replace('·', '|').Replace('×', 'x').Replace('●', 'O').Replace('○', '-');
+        }
+
         /// <summary>주아체를 쓰는 중이면 true (이미 굵은 글꼴이라 가짜 굵게를 끔)</summary>
         public static bool FontIsCustom { get; private set; }
 

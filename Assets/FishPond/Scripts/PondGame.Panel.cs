@@ -33,7 +33,7 @@ namespace FishPond
                 {
                     GUI.color = new Color(1f, 1f, 1f, 0.35f);
                     GUI.Label(new Rect(16f, Screen.height / s - 32f, 900f, 28f),
-                        "F1 설정 · Space 시작 · Esc 일시정지 · R 처음 화면 · F2 보정 마커 · F10 런처 · F11 전체화면");
+                        "F1 설정  |  Space 시작  |  Esc 일시정지  |  R 처음 화면  |  F2 보정 마커  |  F10 런처  |  F11 전체화면");
                     GUI.color = Color.white;
                 }
                 return;
@@ -44,7 +44,7 @@ namespace FishPond
             GUILayout.BeginArea(panelRect, GUI.skin.box);
             panelScroll = GUILayout.BeginScrollView(panelScroll);
 
-            GUILayout.Label("<b>" + GameTitle + " · 운영 설정</b>  (F1 닫기)", Rich());
+            GUILayout.Label("<b>" + GameTitle + "  |  운영 설정</b>  (F1 닫기)", Rich());
             GUILayout.Space(6);
 
             GUILayout.Label("게임 시간: " + settings.durationSec + "초");
@@ -103,7 +103,7 @@ namespace FishPond
             if (tracker != null)
             {
                 string status = "수신 " + tracker.Packets + "회";
-                for (int i = 0; i < 4; i++) { Vector2 v; status += "  " + PlayerNames[i] + (tracker.TryGet(i, 0.3, out v) ? " ●" : " ○"); }
+                for (int i = 0; i < 4; i++) { Vector2 v; status += "  " + PlayerNames[i] + (tracker.TryGet(i, 0.3, out v) ? " O" : " -"); }
                 GUILayout.Label(status);
                 if (!string.IsNullOrEmpty(tracker.Error)) GUILayout.Label("<color=#ff8a7a>" + tracker.Error + "</color>", Rich());
             }

@@ -229,7 +229,7 @@ namespace FishPond
             if (Button(new Rect(x0 + pw - 220f, y, 220f, 90f), "끝내기", new Color(0.85f, 0.45f, 0.4f))) Application.Quit();
 
             GUI.Label(new Rect(x0, H - 80f, pw, 40f),
-                "게임 중  F10: 이 화면으로   ·   Esc: 일시정지   ·   F1: 게임 설정   ·   F11: 전체 화면", small);
+                "게임 중  F10: 이 화면으로    |    Esc: 일시정지    |    F1: 게임 설정    |    F11: 전체 화면", small);
 
             if (bootCountdown > 0f)
             {
