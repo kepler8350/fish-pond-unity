@@ -373,7 +373,8 @@ namespace FishPond.EditorTools
             }
             // 상어 구조대의 상어
             GameObject shark = null;
-            foreach (var kw in new[] { "Great_White_Shark", "GreatWhite", "White_Pointer", "Shark" })
+            // 사용자가 고른 Tripo 상어(현실적인 상어 3d모델)를 먼저, 없으면 예전 백상아리
+            foreach (var kw in new[] { "tripo_convert_7ff371d3", "Great_White_Shark", "GreatWhite", "White_Pointer", "Shark" })
             {
                 shark = FindModel("t:Prefab", kw) ?? FindModel("t:GameObject", kw);
                 if (shark != null) break;

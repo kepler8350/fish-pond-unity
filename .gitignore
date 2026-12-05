@@ -43,6 +43,9 @@ crashlytics-buildinfo*
 !/Assets/FishPond.meta
 !/Assets/Sketchfab/
 !/Assets/Sketchfab.meta
+# 받은 압축 파일은 풀어서 쓰고, 압축 파일 자체는 올리지 않음
+/Assets/Sketchfab/*.zip
+/Assets/Sketchfab/*.zip.meta
 
 # 추적기
 __pycache__/
