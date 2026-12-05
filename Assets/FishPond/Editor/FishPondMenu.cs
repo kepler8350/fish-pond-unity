@@ -641,6 +641,7 @@ namespace FishPond.EditorTools
             { "model_53a_-_flatback_sea_turtle",        new Fix(false, 0f, 0f, 0f) },
             { "bullnose_eagle_ray_-_myliobatis_freminvillii", new Fix(false, -90f, 0f, 90f) },
             { "great_white_shark",                      new Fix(false, 0f, 180f, 0f) },
+            { "tripo_convert_7ff371d3-e4b0-4873-8ccb-6ebebf521724", new Fix(false, -90f, 0f, 0f) },   // Tripo 상어 (FBX, 서 있는 자세로 들어옴)
             { "octopus",                                new Fix(false, 0f, 0f, 0f) },
             { "fishing_net_rede_de_pesca",              new Fix(false, 90f, 0f, 0f) },
             { "dancing_crab_-_uca_mjoebergi",           new Fix(false, 0f, -90f, 0f) },   // 등이 위, 옆걸음 방향이 진행 방향
