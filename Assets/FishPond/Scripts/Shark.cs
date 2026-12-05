@@ -38,11 +38,15 @@ namespace FishPond
                 var rot = flip ? cat.sharkRotation + new Vector3(0f, 180f, 0f) : cat.sharkRotation;
                 ModelFit.Spawn(cat.sharkPrefab, holder, 1f, cat.sharkSideView, rot, cat.sharkScale, cat.sharkController, out rs);
                 foreach (var r in rs) if (r != null) r.sortingOrder = 32;
+                // 모델에 헤엄 동작이 없으면(Tripo 상어 등) 셰이더로 몸통·꼬리·지느러미를 움직임
+                if (cat.sharkController == null && !cat.sharkSideView) swim = SwimBend.Apply(holder, rs, 0.5f * cat.sharkScale);
                 hasModel = true;
             }
         }
 
         readonly bool hasModel;
+        readonly SwimBend swim;
+        float lastHeading;
 
         SpriteRenderer MakeSprite(string name, Sprite sp, Color c, int order, Vector2 pos, Vector2 scale)
         {
@@ -128,6 +132,12 @@ namespace FishPond
 
             // 그리기
             phase += dt * (prey != null ? 11f : 5f);
+            if (swim != null)
+            {
+                float turnRate = dt > 0f ? Mathf.DeltaAngle(lastHeading * Mathf.Rad2Deg, heading * Mathf.Rad2Deg) * Mathf.Deg2Rad / dt : 0f;
+                swim.Update(dt, Mathf.InverseLerp(R * 0.12f, R * 0.42f, speed), turnRate);
+            }
+            lastHeading = heading;
             chomp = Mathf.Max(0f, chomp - dt * 3f);
             var t = go.transform;
             t.localPosition = new Vector3(pos.x, pos.y, -0.4f);
