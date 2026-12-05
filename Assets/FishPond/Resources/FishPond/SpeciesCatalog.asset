@@ -335,9 +335,9 @@ MonoBehaviour:
     prefabTilt: 0
     prefabScale: 1
     animatorController: {fileID: 0}
-  sharkPrefab: {fileID: 8128668236925612103, guid: f433a0b8d36359f41a1dd217cbe688f1, type: 3}
+  sharkPrefab: {fileID: 919132149155446097, guid: 20713139f3fbb9646823779e27ed1618, type: 3}
   sharkSideView: 0
-  sharkRotation: {x: 0, y: 180, z: 0}
+  sharkRotation: {x: -90, y: 0, z: 0}
   sharkScale: 1
   sharkController: {fileID: 0}
   seabedPrefab: {fileID: -6689036041284674117, guid: 952e015b1f448aa459b680ef0bc5fa2c, type: 3}
