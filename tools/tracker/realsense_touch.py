@@ -17,6 +17,12 @@ Intel RealSense 깊이 카메라로 바닥 터치 인식 → Unity 바다 놀이
    - 시작할 때 바닥에 아무것도 없어야 함 (빈 바닥을 2초간 기억). 나중에 b 키로 다시 기억
    - 창의 막대로 「터치 높이」「최소 크기」를 조절, s 키로 저장, q 종료
 
+방식 (--mode)
+  buttons (기본): 4명 앞 둥근 버튼(통) 자리만 봄. 자리 안을 밟거나 누르면 그 버튼 가운데 좌표를 보냄 (번호 1~4 = P1~P4)
+  free          : 원 안 어디든 최대 8곳
+
+잡음: 빈 바닥을 기억할 때 점마다 깊이 흔들림을 재서, 그보다 충분히 높이 떠 있어야 터치로 봄 (막대 noise x10)
+
 보내는 메시지: "3 0.5230 0.3310\n" (터치 번호 1~8, 화면 가로, 세로 / 원점 왼쪽 위)
               "3 -1 -1"  → 3번 터치가 떨어짐
 """
@@ -63,8 +69,24 @@ def circle_viewports(aspect, scale=1.02, n=72):
             for t in np.linspace(0, 2 * math.pi, n, endpoint=False)]
 
 
+PLAYER_DEG = (225, 315, 45, 135)   # Unity PondGame.PlayerDeg (P1 왼쪽 아래, P2 오른쪽 아래, P3 오른쪽 위, P4 왼쪽 위)
+
+
+def zone_viewports(aspect, i, center=0.82, radius=0.16, n=36):
+    """플레이어 i 앞 둥근 버튼(통) 자리를 뷰포트 좌표로: (가운데, 테두리 점들).
+    버튼은 원 반지름의 0.84 자리(반지름 0.1, 누르는 범위 1.45배), 통은 0.8 자리(반지름 0.14)라서
+    둘 다 덮도록 0.82 자리, 반지름 0.16 으로 잡음."""
+    m = min(aspect, 1.0)
+    rc, rz = 0.98 * m * center, 0.98 * m * radius
+    a = math.radians(PLAYER_DEG[i])
+    cx, cy = rc * math.cos(a), rc * math.sin(a)
+    to_vp = lambda x, y: (0.5 + x / (2 * aspect), 0.5 - y / 2)  # noqa: E731
+    ring = [to_vp(cx + rz * math.cos(t), cy + rz * math.sin(t)) for t in np.linspace(0, 2 * math.pi, n, endpoint=False)]
+    return to_vp(cx, cy), ring
+
+
 # ---------------------------------------------------------------------------- 설정 저장
-DEFAULTS = {"min_h": 10, "max_h": 120, "min_area": 120, "smooth": 0.55}
+DEFAULTS = {"min_h": 15, "max_h": 300, "min_area": 120, "zone_area": 40, "noise_k": 4.0, "smooth": 0.55}
 
 
 def load_settings(path):
@@ -100,6 +122,7 @@ class TouchDetector:
     def __init__(self, shape):
         self.shape = shape
         self.bg = None
+        self.noise = None
         self.roi = np.ones(shape, np.uint8)
         self._stack = []
 
@@ -124,6 +147,13 @@ class TouchDetector:
             if not holes.any():
                 break
             bg = np.where(holes, cv2.dilate(bg, k), bg)
+        # 점마다 깊이 흔들림(잡음) 크기: 멀리 있는 바닥일수록 큼 → 그만큼 높아야 터치로 봄
+        with np.errstate(all="ignore"):
+            noise = 1.4826 * np.nanmedian(np.abs(st - bg[None]), axis=0)
+            valid_frac = np.mean(np.isfinite(st), axis=0)
+        noise = np.nan_to_num(noise, nan=1e6).astype(np.float32)
+        noise[valid_frac < 0.7] = 1e6   # 깊이가 자주 끊기는 점은 믿지 않음
+        self.noise = noise
         self.bg = bg
         self._stack = []
 
@@ -136,14 +166,29 @@ class TouchDetector:
         cv2.fillPoly(self.roi, [np.round(np.array(pts)).astype(np.int32)], 1)
 
     # 한 프레임 ---------------------------------------------------------------------
-    def detect(self, depth_mm, min_h, max_h, min_area, max_points=8):
-        """반환: (터치 목록 [(x, y, 넓이)], 높이 지도 mm)"""
+    def mask(self, depth_mm, min_h, max_h, noise_k=0.0, open_px=5):
+        """바닥에서 min_h~max_h mm 떠 있는 점 (잡음 크기 × noise_k 보다도 높아야 함). (마스크 0/255, 높이 지도)"""
         d = depth_mm.astype(np.float32)
-        h = self.bg - d
         valid = (d > 0) & (self.bg > 0)
-        touch = valid & (h >= min_h) & (h <= max_h) & (self.roi > 0)
+        h = np.where(valid, self.bg - d, 0).astype(np.float32)
+        # 5x5 이웃 평균으로 잡음을 줄임 (깊이 없는 점은 빼고 평균)
+        vf = valid.astype(np.float32)
+        cnt = cv2.blur(vf, (5, 5))
+        h = np.where(cnt > 0.3, cv2.blur(h, (5, 5)) / np.maximum(cnt, 1e-3), 0)
+        valid = valid & (cnt > 0.3)
+        # 평균 낸 높이의 잡음은 점 하나 잡음의 약 1/2.5
+        lo = min_h if self.noise is None or noise_k <= 0 else np.maximum(min_h, self.noise / 2.5 * noise_k)
+        touch = valid & (h >= lo) & (h <= max_h) & (self.roi > 0)
         m = touch.astype(np.uint8) * 255
-        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        if open_px > 1:
+            m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((open_px, open_px), np.uint8))
+        return m, np.where(valid, h, 0)
+
+    def detect(self, depth_mm, min_h, max_h, min_area, max_points=8, noise_k=0.0):
+        """반환: (터치 목록 [(x, y, 넓이)], 높이 지도 mm)"""
+        m, hmap = self.mask(depth_mm, min_h, max_h, noise_k)
+        valid = hmap != 0
+        h = hmap
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
         n, _, stats, cents = cv2.connectedComponentsWithStats(m)
         blobs = []
@@ -153,6 +198,49 @@ class TouchDetector:
                 blobs.append((float(cents[i][0]), float(cents[i][1]), a))
         blobs.sort(key=lambda b: -b[2])
         return blobs[:max_points], np.where(valid, h, 0)
+
+
+class Zones:
+    """4개 둥근 버튼 자리만 봄. 자리 안에 바닥에서 떠 있는 점이 zone_area 개 이상이면 「누름」.
+    켜질 때 2프레임, 꺼질 때 3프레임 연속이어야 바뀜 (깜빡임 방지)."""
+
+    def __init__(self, shape, H, aspect):
+        self.masks, self.centers_vp, self.polys, self.area = [], [], [], []
+        Hinv = np.linalg.inv(H) if H is not None else None
+        h, w = shape
+        for i in range(4):
+            c, ring = zone_viewports(aspect, i)
+            if Hinv is not None:
+                poly = cv2.perspectiveTransform(np.array([ring], dtype=np.float64), Hinv)[0]
+            else:
+                poly = np.array([(x * w, y * h) for x, y in ring])
+            m = np.zeros(shape, np.uint8)
+            cv2.fillPoly(m, [np.round(poly).astype(np.int32)], 1)
+            self.masks.append(m > 0)
+            self.polys.append(np.round(poly).astype(np.int32))
+            self.centers_vp.append(c)
+            self.area.append(int(m.sum()))
+        self.on = [False] * 4
+        self.streak = [0] * 4
+        self.counts = [0] * 4
+
+    def update(self, touch_mask, zone_area):
+        """반환: (새로 눌린 번호들, 떨어진 번호들)"""
+        pressed, released = [], []
+        t = touch_mask > 0
+        for i in range(4):
+            n = int(np.count_nonzero(t & self.masks[i]))
+            self.counts[i] = n
+            want = n >= zone_area if not self.on[i] else n >= zone_area * 0.5
+            if want != self.on[i]:
+                self.streak[i] += 1
+                if self.streak[i] >= (2 if want else 3):
+                    self.on[i] = want
+                    self.streak[i] = 0
+                    (pressed if want else released).append(i)
+            else:
+                self.streak[i] = 0
+        return pressed, released
 
 
 class Tracker:
@@ -448,11 +536,16 @@ def _run(args):
     last_send = 0.0
     last_parent_check = 0.0
 
+    zones = None
+    buttons = args.mode == "buttons"
+    area_key = "zone_area" if buttons else "min_area"
     if args.show:
         cv2.namedWindow("touch")
-        cv2.createTrackbar("min h mm", "touch", int(s["min_h"]), 80, lambda v: None)
+        cv2.createTrackbar("min h mm", "touch", int(s["min_h"]), 100, lambda v: None)
         cv2.createTrackbar("max h mm", "touch", int(s["max_h"]), 400, lambda v: None)
-        cv2.createTrackbar("min area", "touch", int(s["min_area"]), 2000, lambda v: None)
+        cv2.createTrackbar("min area", "touch", int(s[area_key]), 1000 if buttons else 2000, lambda v: None)
+        cv2.createTrackbar("noise x10", "touch", int(round(s["noise_k"] * 10)), 100, lambda v: None)
+    print("방식:", "4개 둥근 버튼 자리만" if buttons else "원 안 어디든 (최대 %d곳)" % args.max_points)
     print("전송 → %s:%d   (b: 빈 바닥 다시 기억, s: 설정 저장, q: 종료)" % target)
     print("빈 바닥 기억 중… 바닥 위(화면 안)에서 비켜 주세요.")
     try:
@@ -468,6 +561,9 @@ def _run(args):
                     break
             if det is None:
                 det = TouchDetector(depth.shape)
+                if buttons:
+                    zones = Zones(depth.shape, H, aspect)
+                    print("버튼 자리 넓이(픽셀):", zones.area)
                 if H is not None:
                     Hinv = np.linalg.inv(H)
                     poly = cv2.perspectiveTransform(np.array([circle_viewports(aspect)], dtype=np.float64), Hinv)[0]
@@ -475,7 +571,8 @@ def _run(args):
             if args.show:
                 s["min_h"] = max(1, cv2.getTrackbarPos("min h mm", "touch"))
                 s["max_h"] = max(s["min_h"] + 5, cv2.getTrackbarPos("max h mm", "touch"))
-                s["min_area"] = max(10, cv2.getTrackbarPos("min area", "touch"))
+                s[area_key] = max(5, cv2.getTrackbarPos("min area", "touch"))
+                s["noise_k"] = cv2.getTrackbarPos("noise x10", "touch") / 10.0
 
             if bg_frames > 0:
                 det.add_background(depth)
@@ -484,12 +581,28 @@ def _run(args):
                     det.finish_background()
                     print("빈 바닥을 기억했습니다. 이제 터치를 보냅니다.")
                 blobs, hmap = [], None
+            elif buttons:
+                tmask, hmap = det.mask(depth, s["min_h"], s["max_h"], s["noise_k"], open_px=3)
+                blobs = []
             else:
-                blobs, hmap = det.detect(depth, s["min_h"], s["max_h"], s["min_area"], args.max_points)
+                blobs, hmap = det.detect(depth, s["min_h"], s["max_h"], s["min_area"], args.max_points, s["noise_k"])
 
-            gone = tracker.update(blobs, now)
             lines = []
-            for tid, t in sorted(tracker.tracks.items()):
+            if buttons:
+                if hmap is not None:
+                    pressed, released = zones.update(tmask, s["zone_area"])
+                    for i in pressed:
+                        print("버튼 %d 누름" % (i + 1))
+                    for i in released:
+                        lines.append("%d -1 -1" % (i + 1))
+                for i in range(4):
+                    if zones is not None and zones.on[i]:
+                        cx, cy = zones.centers_vp[i]
+                        lines.append("%d %.4f %.4f" % (i + 1, cx, cy))
+                gone = []
+            else:
+                gone = tracker.update(blobs, now)
+            for tid, t in (sorted(tracker.tracks.items()) if not buttons else []):
                 vx, vy = to_viewport(H, (depth.shape[1], depth.shape[0]), t["x"], t["y"])
                 if tid in smooth and not t.get("new"):
                     sx, sy = smooth[tid]
@@ -516,15 +629,31 @@ def _run(args):
                     view = cv2.applyColorMap(hm, cv2.COLORMAP_TURBO)
                     gray = cv2.cvtColor(cv2.equalizeHist(ir), cv2.COLOR_GRAY2BGR)
                     view = cv2.addWeighted(view, 0.55, gray, 0.45, 0)
+                    if buttons:
+                        red = view.copy()
+                        red[tmask > 0] = (0, 0, 255)
+                        view = cv2.addWeighted(view, 0.5, red, 0.5, 0)
                     if det.roi is not None:
                         cnts, _ = cv2.findContours(det.roi.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                         cv2.drawContours(view, cnts, -1, (255, 255, 255), 1)
+                if zones is not None:
+                    for i in range(4):
+                        c = COLORS[i]
+                        if zones.on[i]:
+                            over = view.copy()
+                            cv2.fillPoly(over, [zones.polys[i]], c)
+                            view = cv2.addWeighted(view, 0.55, over, 0.45, 0)
+                        cv2.polylines(view, [zones.polys[i]], True, c, 3 if zones.on[i] else 1)
+                        p = zones.polys[i].mean(axis=0).astype(int)
+                        cv2.putText(view, "%d:%d" % (i + 1, zones.counts[i]), (int(p[0]) - 18, int(p[1]) + 6),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
                 for tid, t in tracker.tracks.items():
                     c = COLORS[(tid - 1) % len(COLORS)]
                     cv2.circle(view, (int(t["x"]), int(t["y"])), 16, c, 3)
                     cv2.putText(view, str(tid), (int(t["x"]) + 18, int(t["y"])), cv2.FONT_HERSHEY_SIMPLEX, 0.8, c, 2)
                 fps = frames / max(1e-3, now - t0)
-                cv2.putText(view, "%.0f fps  touches:%d  h %d-%dmm%s" % (fps, len(tracker.tracks), s["min_h"], s["max_h"],
+                ntouch = sum(zones.on) if zones is not None else len(tracker.tracks)
+                cv2.putText(view, "%.0f fps  touches:%d  h %d-%dmm%s" % (fps, ntouch, s["min_h"], s["max_h"],
                                                                             "" if H is not None else "  (NOT CALIBRATED)"),
                             (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
                 cv2.imshow("touch", view)
@@ -534,6 +663,11 @@ def _run(args):
                 if key == ord("b"):
                     det.begin_background()
                     tracker.tracks.clear()
+                    if zones is not None:
+                        for i in range(4):
+                            if zones.on[i]:
+                                sock.sendto(("%d -1 -1\n" % (i + 1)).encode("utf-8"), target)
+                        zones.on = [False] * 4
                     bg_frames = args.bg_frames
                     print("빈 바닥 다시 기억 중… 비켜 주세요.")
                 if key == ord("s"):
@@ -665,6 +799,8 @@ def _main():
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=7777)
+    ap.add_argument("--mode", choices=["buttons", "free"], default="buttons",
+                    help="buttons: 4개 둥근 버튼 자리만 (기본), free: 원 안 어디든")
     ap.add_argument("--max-points", type=int, default=8, help="동시에 보낼 터치 수 (최대 8)")
     ap.add_argument("--match", type=float, default=70, help="프레임 사이 같은 터치로 이어볼 거리 (픽셀)")
     ap.add_argument("--bg-frames", type=int, default=60, help="빈 바닥을 기억할 프레임 수 (30fps 기준 2초)")
