@@ -18,21 +18,38 @@ namespace FishPond
         static Process proc;
         static string lastError;
 
+        /// <summary>
+        /// 터치 프로그램 폴더. 보정 파일(touch_buttons.json)이 있는 쪽을 먼저 씀:
+        /// 실행파일 옆 tracker → 프로젝트의 tools/tracker (실행파일이 Builds/Launcher 에 있을 때 ../../tools/tracker)
+        /// </summary>
         public static string Folder
         {
             get
             {
                 var root = Path.GetDirectoryName(Application.dataPath);
-                var built = Path.Combine(root, "tracker");
-                if (File.Exists(Path.Combine(built, "realsense_touch.py"))) return built;
-                var dev = Path.Combine(root, Path.Combine("tools", "tracker"));
-                if (File.Exists(Path.Combine(dev, "realsense_touch.py"))) return dev;
+                var candidates = new[]
+                {
+                    Path.Combine(root, "tracker"),
+                    Path.Combine(root, Path.Combine("tools", "tracker")),
+                    Path.GetFullPath(Path.Combine(root, Path.Combine("..", Path.Combine("..", Path.Combine("tools", "tracker"))))),
+                };
+                foreach (var c in candidates)
+                    if (File.Exists(Path.Combine(c, "realsense_touch.py")) && File.Exists(Path.Combine(c, "touch_buttons.json"))) return c;
+                foreach (var c in candidates)
+                    if (File.Exists(Path.Combine(c, "realsense_touch.py"))) return c;
                 return null;
             }
         }
 
         public static bool Available { get { return Folder != null; } }
-        public static bool Calibrated { get { var f = Folder; return f != null && File.Exists(Path.Combine(f, "touch_calib.json")); } }
+        public static bool Calibrated
+        {
+            get
+            {
+                var f = Folder;
+                return f != null && (File.Exists(Path.Combine(f, "touch_buttons.json")) || File.Exists(Path.Combine(f, "touch_calib.json")));
+            }
+        }
 
         /// <summary>터치 프로그램이 남긴 프로세스 번호 (tracker/touch.pid)</summary>
         static Process PidProcess()
