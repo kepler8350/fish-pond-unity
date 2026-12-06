@@ -60,3 +60,4 @@ Thumbs.db
 __pycache__/
 tools/tracker/touch_log.txt
 tools/tracker/touch.pid
+tools/tracker/touch_view.jpg

@@ -535,6 +535,7 @@ def _run(args):
     frames, t0 = 0, time.time()
     last_send = 0.0
     last_parent_check = 0.0
+    last_snap = 0.0
 
     zones = None
     buttons = args.mode == "buttons"
@@ -580,6 +581,14 @@ def _run(args):
                 if bg_frames == 0:
                     det.finish_background()
                     print("빈 바닥을 기억했습니다. 이제 터치를 보냅니다.")
+                    if zones is not None:
+                        for i in range(4):
+                            zm = zones.masks[i]
+                            bgz, nz = det.bg[zm], det.noise[zm]
+                            ok = nz < 1e5
+                            print("  버튼 %d 자리: 넓이 %d픽셀, 깊이 있는 점 %.0f%%, 바닥까지 %.0fmm, 잡음 %.1fmm" % (
+                                i + 1, int(zm.sum()), 100.0 * ok.mean() if zm.any() else 0,
+                                float(np.median(bgz[ok])) if ok.any() else 0, float(np.median(nz[ok])) if ok.any() else 0))
                 blobs, hmap = [], None
             elif buttons:
                 tmask, hmap = det.mask(depth, s["min_h"], s["max_h"], s["noise_k"], open_px=3)
@@ -657,6 +666,20 @@ def _run(args):
                                                                             "" if H is not None else "  (NOT CALIBRATED)"),
                             (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
                 cv2.imshow("touch", view)
+                # 2초마다 화면과 버튼별 수치를 파일로 (원격 점검용)
+                if now - last_snap > 2.0:
+                    last_snap = now
+                    try:
+                        cv2.imwrite(os.path.join(HERE, "touch_view.jpg"), view)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if zones is not None and hmap is not None:
+                        hb = []
+                        for i in range(4):
+                            hz = hmap[zones.masks[i]]
+                            hb.append("%d:%d점(높이 최대 %.0fmm)" % (i + 1, zones.counts[i], float(np.percentile(hz, 99)) if hz.size else 0))
+                        print(time.strftime("%H:%M:%S"), "버튼별 떠 있는 점", "  ".join(hb),
+                              "| 설정 h %d-%d, area %d, noise %.1f" % (s["min_h"], s["max_h"], s["zone_area"], s["noise_k"]))
                 key = cv2.waitKey(1) & 0xFF
                 if key == ord("q"):
                     break
