@@ -299,7 +299,7 @@ namespace FishPond
             if (SmallButton(bCal, "센서 보정", new Color(1f, 0.75f, 0.35f), TouchCamera.Calibrating) && TouchCamera.Available)
                 TouchCamera.StartCalibration();
             bool win = TouchCamera.ShowWindow;
-            if (SmallButton(bWin, win ? "카메라 창 보임" : "카메라 창 숨김", new Color(0.55f, 0.75f, 1f), win))
+            if (SmallButton(bWin, win ? "창 보이는 중" : "카메라 창", new Color(0.55f, 0.75f, 1f), win))
                 TouchCamera.SetShowWindow(!win);
             var st = new GUIStyle(small) { alignment = TextAnchor.MiddleRight };
             string status = TouchCamera.Status;
