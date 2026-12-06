@@ -9,6 +9,7 @@ if errorlevel 1 (
   %PY% -m pip install -r requirements_realsense.txt
 )
 echo RealSense 카메라와 설치 상태를 점검합니다...
+echo (단계마다 최대 40초 걸릴 수 있어요. 창을 닫지 말고 기다려 주세요)
 %PY% realsense_touch.py --check
 echo.
 echo 결과는 touch_log.txt 에도 저장됐습니다.
