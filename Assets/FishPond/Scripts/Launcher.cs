@@ -97,7 +97,7 @@ namespace FishPond
                 DisplayInfo cur;
                 try { cur = Screen.mainWindowDisplayInfo; } catch (Exception) { return -1; }
                 for (int i = 0; i < list.Count; i++)
-                    if (list[i].handle == cur.handle) return i;
+                    if (list[i].Equals(cur)) return i;
                 for (int i = 0; i < list.Count; i++)
                     if (list[i].name == cur.name && list[i].width == cur.width && list[i].height == cur.height) return i;
                 return -1;
