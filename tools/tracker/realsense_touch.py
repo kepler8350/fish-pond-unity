@@ -485,6 +485,12 @@ def calibrate(args):
                             (10, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, th)
             cv2.imshow("calibrate", view)
             key = cv2.waitKey(1) & 0xFF
+            try:
+                if cv2.getWindowProperty("calibrate", cv2.WND_PROP_VISIBLE) < 1:
+                    print("창을 닫아서 보정을 취소했습니다 (저장 안 됨).")
+                    return
+            except cv2.error:
+                return
             if key == ord("q"):
                 print("취소했습니다.")
                 return
@@ -609,6 +615,13 @@ def _run(args):
                     poly = cv2.perspectiveTransform(np.array([circle_viewports(aspect)], dtype=np.float64), Hinv)[0]
                     det.set_roi_polygon(poly)
             if args.show:
+                try:
+                    closed = cv2.getWindowProperty("touch", cv2.WND_PROP_VISIBLE) < 1
+                except cv2.error:
+                    closed = True
+                if closed:
+                    print("창을 닫아서 끝냅니다.")
+                    break
                 s["min_h"] = max(1, cv2.getTrackbarPos("min h mm", "touch"))
                 s["max_h"] = max(s["min_h"] + 5, cv2.getTrackbarPos("max h mm", "touch"))
                 s[area_key] = max(5, cv2.getTrackbarPos("min area", "touch"))
@@ -708,6 +721,10 @@ def _run(args):
                     cv2.putText(view, str(tid), (int(t["x"]) + 18, int(t["y"])), cv2.FONT_HERSHEY_SIMPLEX, 0.8, c, 2)
                 fps = frames / max(1e-3, now - t0)
                 ntouch = sum(zones.on) if zones is not None else len(tracker.tracks)
+                if buttons and not os.path.exists(args.buttons_file):
+                    for col, th in (((0, 0, 0), 4), ((0, 220, 255), 2)):
+                        cv2.putText(view, "Buttons not calibrated: run touch_calibrate.bat", (10, view.shape[0] - 14),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, th)
                 cv2.putText(view, "%.0f fps  touches:%d  h %d-%dmm%s" % (fps, ntouch, s["min_h"], s["max_h"],
                                                                             "" if H is not None else "  (NOT CALIBRATED)"),
                             (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
@@ -840,7 +857,8 @@ def main():
             pass
         _main()
         return
-    log = open(os.path.join(HERE, "touch_log.txt"), "w", encoding="utf-8")
+    log_name = "touch_log_calibrate.txt" if any(a.startswith("--calibrate") for a in sys.argv) else "touch_log.txt"
+    log = open(os.path.join(HERE, log_name), "w", encoding="utf-8")
     try:
         import faulthandler
         faulthandler.enable(file=log, all_threads=True)  # 라이브러리가 갑자기 죽어도 어디서인지 남김

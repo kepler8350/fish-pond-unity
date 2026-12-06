@@ -61,3 +61,4 @@ __pycache__/
 tools/tracker/touch_log.txt
 tools/tracker/touch.pid
 tools/tracker/touch_view.jpg
+tools/tracker/touch_log_calibrate.txt
