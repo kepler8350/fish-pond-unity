@@ -217,7 +217,7 @@ def to_viewport(H, size, x, y):
 
 # ---------------------------------------------------------------------------- 카메라
 class Camera:
-    def __init__(self, width, height, fps):
+    def __init__(self, width, height, fps, color=False):
         try:
             import pyrealsense2 as rs
         except ImportError:
@@ -232,14 +232,30 @@ class Camera:
         cfg = rs.config()
         cfg.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
         cfg.enable_stream(rs.stream.infrared, 1, width, height, rs.format.y8, fps)
-        try:
-            prof = self.pipe.start(cfg)
-        except RuntimeError:
-            print("[알림] %dx%d@%d 를 지원하지 않아 기본 해상도로 엽니다." % (width, height, fps))
-            cfg = rs.config()
-            cfg.enable_stream(rs.stream.depth)
-            cfg.enable_stream(rs.stream.infrared, 1)
-            prof = self.pipe.start(cfg)
+        self.align = None
+        prof = None
+        if color:
+            # 보정용: 컬러 카메라가 있으면 컬러 영상을 깊이 영상 자리에 맞춰 씀 (프로젝터 마커가 잘 보임)
+            try:
+                cfg.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, fps)
+                prof = self.pipe.start(cfg)
+                self.align = rs.align(rs.stream.depth)
+                print("컬러 카메라로 보정 화면을 보여 줍니다.")
+            except RuntimeError:
+                print("[알림] 컬러 카메라가 없거나 열 수 없어 적외선 화면으로 보정합니다.")
+                cfg = rs.config()
+                cfg.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
+                cfg.enable_stream(rs.stream.infrared, 1, width, height, rs.format.y8, fps)
+                prof = None
+        if prof is None:
+            try:
+                prof = self.pipe.start(cfg)
+            except RuntimeError:
+                print("[알림] %dx%d@%d 를 지원하지 않아 기본 해상도로 엽니다." % (width, height, fps))
+                cfg = rs.config()
+                cfg.enable_stream(rs.stream.depth)
+                cfg.enable_stream(rs.stream.infrared, 1)
+                prof = self.pipe.start(cfg)
         self.sensor = prof.get_device().first_depth_sensor()
         self.scale_mm = self.sensor.get_depth_scale() * 1000.0
         if self.sensor.supports(rs.option.visual_preset):
@@ -253,6 +269,31 @@ class Camera:
     def emitter(self, on):
         if self.sensor.supports(self.rs.option.emitter_enabled):
             self.sensor.set_option(self.rs.option.emitter_enabled, 1 if on else 0)
+
+    def auto_exposure(self):
+        """적외선 화면을 밝게 (보정 화면용)"""
+        try:
+            if self.sensor.supports(self.rs.option.enable_auto_exposure):
+                self.sensor.set_option(self.rs.option.enable_auto_exposure, 1)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def read_color(self):
+        """(깊이 mm, 적외선, 깊이 화면 자리에 맞춘 컬러 BGR 또는 None)"""
+        fs = self.pipe.wait_for_frames(2000)
+        color = None
+        if self.align is not None:
+            fs = self.align.process(fs)
+            c = fs.get_color_frame()
+            if c:
+                color = np.asanyarray(c.get_data()).copy()
+        d = fs.get_depth_frame()
+        ir = fs.get_infrared_frame(1)
+        if not d or not ir:
+            return None, None, None
+        d = self.temporal.process(self.spatial.process(d))
+        depth = np.asanyarray(d.get_data()).astype(np.float32) * self.scale_mm
+        return depth, np.asanyarray(ir.get_data()), color
 
     def read(self):
         """(깊이 mm float32, 적외선 영상 uint8)"""
@@ -274,8 +315,11 @@ class Camera:
 
 # ---------------------------------------------------------------------------- 보정
 def calibrate(args):
-    cam = Camera(args.width, args.height, args.fps)
+    cam = Camera(args.width, args.height, args.fps, color=True)
     cam.emitter(False)  # 점무늬 레이저를 꺼서 바닥에 비친 마커가 잘 보이게
+    cam.auto_exposure()
+    avg = None   # 적외선 화면 잡음을 줄이려고 여러 장 평균
+    show_color = True
     det = None
     pts = []
     state = {"click": None, "undo": False}
@@ -293,7 +337,7 @@ def calibrate(args):
     bg_frames = 0
     try:
         while len(pts) < 4:
-            depth, ir = cam.read()
+            depth, ir, color = cam.read_color()
             if depth is None:
                 continue
             if det is None:
@@ -304,7 +348,17 @@ def calibrate(args):
                 if bg_frames == 0:
                     det.finish_background()
                     print("  빈 바닥을 기억했습니다.")
-            view = cv2.cvtColor(cv2.equalizeHist(ir), cv2.COLOR_GRAY2BGR)
+            if color is not None and show_color:
+                view = color.copy()
+                # 컬러 카메라가 안 보는 가장자리(검정)는 적외선으로 채움
+                if view.shape[:2] != ir.shape[:2]:
+                    view = cv2.resize(view, (ir.shape[1], ir.shape[0]))
+            else:
+                f = ir.astype(np.float32)
+                avg = f if avg is None or avg.shape != f.shape else avg * 0.8 + f * 0.2
+                g = cv2.normalize(avg, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+                g = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(cv2.GaussianBlur(g, (5, 5), 0))
+                view = cv2.cvtColor(g, cv2.COLOR_GRAY2BGR)
             blobs = []
             if det.bg is not None and bg_frames == 0:
                 blobs, _ = det.detect(depth, args_val(args, "min_h"), args_val(args, "max_h"), args_val(args, "min_area"))
@@ -313,13 +367,17 @@ def calibrate(args):
             for i, p in enumerate(pts):
                 cv2.drawMarker(view, (int(p[0]), int(p[1])), (0, 255, 0), cv2.MARKER_CROSS, 26, 2)
                 cv2.putText(view, str(i + 1), (int(p[0]) + 8, int(p[1]) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
-            cv2.putText(view, "Click marker %d  (right click: undo, b: floor, SPACE: touch, q: quit)" % (len(pts) + 1),
-                        (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+            cv2.putText(view, "Click marker %d  (right click: undo, v: color/IR, b: floor, SPACE: touch, q: quit)" % (len(pts) + 1),
+                        (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4)
+            cv2.putText(view, "Click marker %d  (right click: undo, v: color/IR, b: floor, SPACE: touch, q: quit)" % (len(pts) + 1),
+                        (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
             cv2.imshow("calibrate", view)
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
                 print("취소했습니다.")
                 return
+            if key == ord("v"):
+                show_color = not show_color
             if key == ord("b"):
                 cam.emitter(True)
                 det.begin_background()
