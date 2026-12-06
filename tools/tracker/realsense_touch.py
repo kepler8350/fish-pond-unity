@@ -523,20 +523,34 @@ def check():
     devs = rs.context().query_devices()
     print("찾은 RealSense 카메라:", len(devs))
     for d in devs:
-        info = lambda k: d.get_info(k) if d.supports(k) else "?"  # noqa: E731
-        print("  -", info(rs.camera_info.name), "| 일련번호", info(rs.camera_info.serial_number),
-              "| 펌웨어", info(rs.camera_info.firmware_version), "| USB", info(rs.camera_info.usb_type_descriptor))
-        for sen in d.query_sensors():
-            names = sorted({"%s %dx%d@%d %s" % (p.stream_name(), p.as_video_stream_profile().width(),
-                                                 p.as_video_stream_profile().height(), p.fps(), p.format())
-                            for p in sen.get_stream_profiles() if p.is_video_stream_profile()})
-            print("    센서:", sen.get_info(rs.camera_info.name), "/ 깊이·적외선 예:",
-                  [n for n in names if ("Depth" in n or "Infrared 1" in n) and ("@30" in n)][:6])
+        for key, label in ((rs.camera_info.name, "이름"), (rs.camera_info.product_id, "제품"),
+                           (rs.camera_info.serial_number, "일련번호"), (rs.camera_info.firmware_version, "펌웨어"),
+                           (rs.camera_info.usb_type_descriptor, "USB")):
+            print("  %s: ..." % label, end="")
+            try:
+                print(d.get_info(key) if d.supports(key) else "?")
+            except Exception as e:  # noqa: BLE001
+                print("오류", repr(e))
+        print("  센서 목록 읽는 중...")
+        try:
+            for sen in d.query_sensors():
+                nm = sen.get_info(rs.camera_info.name) if sen.supports(rs.camera_info.name) else "?"
+                print("    센서:", nm)
+                names = []
+                for p in sen.get_stream_profiles():
+                    if p.is_video_stream_profile() and p.fps() == 30:
+                        v = p.as_video_stream_profile()
+                        names.append("%s %dx%d %s" % (p.stream_name(), v.width(), v.height(), p.format()))
+                print("      30fps 예:", sorted(set(names))[:8])
+        except Exception as e:  # noqa: BLE001
+            print("  센서 목록 오류:", repr(e))
     if len(devs) == 0:
         print("[문제] 카메라가 안 보입니다. USB 3 포트(파란색)에 직접 꽂고, 다른 프로그램(RealSense Viewer 등)이 쓰고 있지 않은지 확인하세요.")
         return
+    print("카메라 여는 중 (848x480 깊이+적외선)...")
     try:
         cam = Camera(848, 480, 30)
+        print("카메라 열림. 영상 30장 받는 중...")
         depth, ir = None, None
         for _ in range(30):
             depth, ir = cam.read()
@@ -555,6 +569,11 @@ def check():
 
 def main():
     log = open(os.path.join(HERE, "touch_log.txt"), "w", encoding="utf-8")
+    try:
+        import faulthandler
+        faulthandler.enable(file=log, all_threads=True)  # 라이브러리가 갑자기 죽어도 어디서인지 남김
+    except Exception:  # noqa: BLE001
+        pass
     sys.stdout = Tee(sys.stdout, log)
     sys.stderr = Tee(sys.stderr, log)
     print(time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(sys.argv))
