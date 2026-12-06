@@ -510,64 +510,75 @@ class Tee:
             pass
 
 
+def check_step(step):
+    """점검 한 단계 (따로 실행되는 프로세스 안에서). 라이브러리가 죽어도 다음 단계는 계속됨."""
+    import pyrealsense2 as rs
+    if step == "devices":
+        devs = rs.context().query_devices()
+        print("찾은 카메라:", devs.size())
+        for i in range(devs.size()):
+            d = devs[i]
+            print(" 카메라", i + 1)
+            for key, label in ((rs.camera_info.name, "이름"), (rs.camera_info.product_id, "제품"),
+                               (rs.camera_info.serial_number, "일련번호"), (rs.camera_info.firmware_version, "펌웨어"),
+                               (rs.camera_info.usb_type_descriptor, "USB")):
+                print("  %s:" % label, d.get_info(key) if d.supports(key) else "?")
+    elif step == "stream":
+        pipe = rs.pipeline()
+        prof = pipe.start()   # 카메라 기본 설정 그대로
+        print("기본 설정으로 열림:", [str(s.stream_type()) + " %dx%d" % (s.as_video_stream_profile().width(),
+                                                                   s.as_video_stream_profile().height())
+                                  for s in prof.get_streams() if s.is_video_stream_profile()])
+        for _ in range(15):
+            pipe.wait_for_frames(3000)
+        pipe.stop()
+        print("기본 영상 OK")
+    elif step == "touch":
+        cam = Camera(848, 480, 30)
+        print("터치용 설정으로 열림. 영상 30장 받는 중...")
+        depth = None
+        for _ in range(30):
+            depth, _ir = cam.read()
+        cam.close()
+        ok = depth[depth > 0]
+        print("터치용 영상 OK: 깊이 %dx%d, 바닥까지 거리(가운데 값) 약 %.0f mm, 깊이 있는 점 %.0f%%" % (
+            depth.shape[1], depth.shape[0], float(np.median(ok)) if ok.size else 0, 100.0 * ok.size / depth.size))
+
+
 def check():
-    """설치·카메라 점검 결과를 보여 줌"""
+    """설치·카메라 점검. 단계마다 따로 실행해서, 어느 단계가 왜 멈추는지 남김."""
+    import subprocess
     print("파이썬:", sys.version.split()[0], sys.executable)
     print("OpenCV:", cv2.__version__, " NumPy:", np.__version__)
     try:
         import pyrealsense2 as rs
+        print("pyrealsense2:", getattr(rs, "__version__", "?"))
     except ImportError as e:
         print("[문제] pyrealsense2 가 없습니다 → setup_realsense.bat 를 실행하세요.", e)
         return
-    print("pyrealsense2:", getattr(rs, "__version__", "?"))
-    devs = rs.context().query_devices()
-    print("찾은 RealSense 카메라:", len(devs))
-    for d in devs:
-        for key, label in ((rs.camera_info.name, "이름"), (rs.camera_info.product_id, "제품"),
-                           (rs.camera_info.serial_number, "일련번호"), (rs.camera_info.firmware_version, "펌웨어"),
-                           (rs.camera_info.usb_type_descriptor, "USB")):
-            print("  %s: ..." % label, end="")
-            try:
-                print(d.get_info(key) if d.supports(key) else "?")
-            except Exception as e:  # noqa: BLE001
-                print("오류", repr(e))
-        print("  센서 목록 읽는 중...")
+    for step, title in (("devices", "1) 카메라 정보 읽기"), ("stream", "2) 기본 설정으로 영상 받기"),
+                        ("touch", "3) 터치용 설정(깊이+적외선)으로 영상 받기")):
+        print("\n" + title)
         try:
-            for sen in d.query_sensors():
-                nm = sen.get_info(rs.camera_info.name) if sen.supports(rs.camera_info.name) else "?"
-                print("    센서:", nm)
-                names = []
-                for p in sen.get_stream_profiles():
-                    if p.is_video_stream_profile() and p.fps() == 30:
-                        v = p.as_video_stream_profile()
-                        names.append("%s %dx%d %s" % (p.stream_name(), v.width(), v.height(), p.format()))
-                print("      30fps 예:", sorted(set(names))[:8])
-        except Exception as e:  # noqa: BLE001
-            print("  센서 목록 오류:", repr(e))
-    if len(devs) == 0:
-        print("[문제] 카메라가 안 보입니다. USB 3 포트(파란색)에 직접 꽂고, 다른 프로그램(RealSense Viewer 등)이 쓰고 있지 않은지 확인하세요.")
-        return
-    print("카메라 여는 중 (848x480 깊이+적외선)...")
-    try:
-        cam = Camera(848, 480, 30)
-        print("카메라 열림. 영상 30장 받는 중...")
-        depth, ir = None, None
-        for _ in range(30):
-            depth, ir = cam.read()
-        cam.close()
-        if depth is None:
-            print("[문제] 영상을 받지 못했습니다.")
-        else:
-            ok = depth[depth > 0]
-            print("영상 OK: 깊이 %dx%d, 바닥까지 거리(가운데 값) 약 %.0f mm, 깊이 있는 점 %.0f%%" % (
-                depth.shape[1], depth.shape[0], float(np.median(ok)) if ok.size else 0, 100.0 * ok.size / depth.size))
-    except SystemExit as e:
-        print("[문제]", e)
-    except Exception as e:  # noqa: BLE001
-        print("[문제] 카메라 열기 실패:", repr(e))
+            r = subprocess.run([sys.executable, "-X", "faulthandler", os.path.abspath(__file__), "--check-step", step],
+                               cwd=HERE, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
+            out = (r.stdout + r.stderr).strip()
+            print(out if out else "(출력 없음)")
+            if r.returncode != 0:
+                print("[멈춤] 종료 코드 %d (0x%08X)" % (r.returncode, r.returncode & 0xFFFFFFFF))
+        except subprocess.TimeoutExpired:
+            print("[멈춤] 40초 안에 끝나지 않았습니다 (카메라 응답 없음)")
 
 
 def main():
+    if "--check-step" in sys.argv:   # 점검 단계 프로세스: 화면(파이프)으로만 출력
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+            sys.stderr.reconfigure(encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+        _main()
+        return
     log = open(os.path.join(HERE, "touch_log.txt"), "w", encoding="utf-8")
     try:
         import faulthandler
@@ -605,11 +616,14 @@ def _main():
     ap.add_argument("--calibrate", action="store_true", help="보정 모드 (마커 4개 클릭)")
     ap.add_argument("--show", action="store_true", help="카메라 화면과 조절 막대 보기")
     ap.add_argument("--check", action="store_true", help="설치·카메라 점검")
+    ap.add_argument("--check-step", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--parent-pid", type=int, default=0, help="이 프로그램이 꺼지면 같이 끝냄 (런처가 넣어 줌)")
     args = ap.parse_args()
     args.max_points = max(1, min(8, args.max_points))
     args._settings = load_settings(args.settings)
-    if args.check:
+    if args.check_step:
+        check_step(args.check_step)
+    elif args.check:
         check()
     elif args.calibrate:
         calibrate(args)
