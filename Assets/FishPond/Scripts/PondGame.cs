@@ -150,6 +150,7 @@ namespace FishPond
 
         /// <summary>센서(카메라)가 새로 찾은 점(터치)마다 바닥에 작은 물결 → 인식된 걸 눈으로 확인</summary>
         readonly bool[] sensorSeen = new bool[TrackingReceiver.MaxPoints];
+        readonly bool[] buttonSeen = new bool[4];
         void UpdateTouchFeedback()
         {
             for (int j = 0; j < TrackingReceiver.MaxPoints; j++)
@@ -158,6 +159,13 @@ namespace FishPond
                 bool on = SensorPoint(j, out p);
                 if (on && !sensorSeen[j]) fx.Ripple(p, circleR * 0.05f, new Color(1f, 1f, 1f, 0.8f));
                 sensorSeen[j] = on;
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                bool on = tracker != null && tracker.ButtonHeld(i, 0.3);
+                Vector2 bp; float br;
+                if (on && !buttonSeen[i] && ButtonAt(i, out bp, out br)) fx.Ripple(bp, br * 1.3f, new Color(1f, 1f, 1f, 0.8f));
+                buttonSeen[i] = on;
             }
         }
 
@@ -824,6 +832,7 @@ namespace FishPond
             {
                 Vector2 bp; float br;
                 bool inside = false;
+                if (tracker != null && tracker.ButtonHeld(i, 0.3)) inside = true;   // RealSense 터치: 버튼 번호로 바로 옴
                 if (tracker != null && ButtonAt(i, out bp, out br))
                     for (int j = 0; j < TrackingReceiver.MaxPoints && !inside; j++)
                     {

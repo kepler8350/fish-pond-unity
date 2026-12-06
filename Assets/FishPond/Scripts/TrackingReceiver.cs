@@ -25,6 +25,9 @@ namespace FishPond
         readonly object gate = new object();
         readonly Vector2[] positions = new Vector2[MaxPoints];
         readonly double[] stamps = new double[MaxPoints];
+        // 버튼 메시지 "B2 1" / "B2 0" (RealSense 터치: 2번 버튼이 눌려 있음 / 떨어짐)
+        readonly bool[] buttonOn = new bool[4];
+        readonly double[] buttonStamps = new double[4];
         readonly Stopwatch clock = Stopwatch.StartNew();
 
         UdpClient udp;
@@ -84,6 +87,16 @@ namespace FishPond
                 foreach (var raw in lines)
                 {
                     var p = raw.Trim().Split(new[] { ' ', ',', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (p.Length == 2 && (p[0].StartsWith("B") || p[0].StartsWith("b")))
+                    {
+                        int b;
+                        if (int.TryParse(p[0].Substring(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out b) && b >= 1 && b <= 4)
+                        {
+                            buttonOn[b - 1] = p[1] != "0";
+                            buttonStamps[b - 1] = now;
+                        }
+                        continue;
+                    }
                     if (p.Length < 3) continue;
                     var idText = p[0].TrimStart('P', 'p');
                     int id;
@@ -110,6 +123,14 @@ namespace FishPond
                 viewport = positions[index];
                 return stamps[index] > 0 && clock.Elapsed.TotalSeconds - stamps[index] <= maxAge;
             }
+        }
+
+        /// <summary>버튼 i (0~3) 가 눌려 있다는 메시지를 maxAge초 안에 받았나</summary>
+        public bool ButtonHeld(int i, double maxAge)
+        {
+            if (i < 0 || i >= 4) return false;
+            lock (gate)
+                return buttonOn[i] && clock.Elapsed.TotalSeconds - buttonStamps[i] <= maxAge;
         }
 
         public void Stop()

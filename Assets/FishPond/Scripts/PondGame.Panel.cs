@@ -108,7 +108,8 @@ namespace FishPond
                 for (int i = 0; i < 4; i++) { Vector2 v; status += "  " + PlayerNames[i] + (tracker.TryGet(i, 0.3, out v) ? " O" : " -"); }
                 int touches = 0;
                 for (int i = 0; i < TrackingReceiver.MaxPoints; i++) { Vector2 v; if (tracker.TryGet(i, 0.3, out v)) touches++; }
-                status += "   터치 " + touches + "곳";
+                status += "   터치 " + touches + "곳   버튼";
+                for (int i = 0; i < 4; i++) status += tracker.ButtonHeld(i, 0.3) ? " ●" : " ○";
                 GUILayout.Label(status);
                 if (!string.IsNullOrEmpty(tracker.Error)) GUILayout.Label("<color=#ff8a7a>" + tracker.Error + "</color>", Rich());
             }

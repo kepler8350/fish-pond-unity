@@ -86,7 +86,7 @@ def zone_viewports(aspect, i, center=0.82, radius=0.16, n=36):
 
 
 # ---------------------------------------------------------------------------- 설정 저장
-DEFAULTS = {"min_h": 15, "max_h": 300, "min_area": 120, "zone_area": 40, "noise_k": 4.0, "smooth": 0.55}
+DEFAULTS = {"min_h": 15, "max_h": 300, "min_area": 120, "zone_area": 40, "noise_k": 4.0, "smooth": 0.55, "zone_scale": 1.0}
 
 
 def load_settings(path):
@@ -204,13 +204,18 @@ class Zones:
     """4개 둥근 버튼 자리만 봄. 자리 안에 바닥에서 떠 있는 점이 zone_area 개 이상이면 「누름」.
     켜질 때 2프레임, 꺼질 때 3프레임 연속이어야 바뀜 (깜빡임 방지)."""
 
-    def __init__(self, shape, H, aspect):
+    def __init__(self, shape, H, aspect, btn=None, scale=1.0):
+        """btn: touch_buttons.json 내용 (버튼 가운데를 카메라 화면에서 직접 찍은 것). 있으면 그걸 씀."""
         self.masks, self.centers_vp, self.polys, self.area = [], [], [], []
         Hinv = np.linalg.inv(H) if H is not None else None
         h, w = shape
         for i in range(4):
             c, ring = zone_viewports(aspect, i)
-            if Hinv is not None:
+            if btn is not None:
+                cx, cy = btn["centers"][i]
+                r = btn["radius"] * scale
+                poly = np.array([(cx + r * math.cos(t), cy + r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 36, endpoint=False)])
+            elif Hinv is not None:
                 poly = cv2.perspectiveTransform(np.array([ring], dtype=np.float64), Hinv)[0]
             else:
                 poly = np.array([(x * w, y * h) for x, y in ring])
@@ -402,7 +407,19 @@ class Camera:
 
 
 # ---------------------------------------------------------------------------- 보정
+BTN = ["P1 RED (bottom-left)", "P2 YELLOW (bottom-right)", "P3 GREEN (top-right)", "P4 BLUE (top-left)"]
+BTN_KO = ["1 빨강(왼쪽 아래)", "2 노랑(오른쪽 아래)", "3 초록(오른쪽 위)", "4 파랑(왼쪽 위)"]
+
+
+def load_buttons(path):
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def calibrate(args):
+    buttons = args.calibrate_buttons
     cam = Camera(args.width, args.height, args.fps, color=True)
     cam.emitter(False)  # 점무늬 레이저를 꺼서 바닥에 비친 마커가 잘 보이게
     cam.auto_exposure()
@@ -420,8 +437,13 @@ def calibrate(args):
 
     cv2.namedWindow("calibrate")
     cv2.setMouseCallback("calibrate", on_mouse)
-    print("게임에서 F2로 마커를 띄우고, 카메라 화면에서 마커 1→2→3→4 를 클릭하세요. (오른쪽 클릭: 되돌리기, q: 취소)")
-    print("  마커가 화면에 안 보이면: 마커 위를 손바닥으로 누른 채 스페이스 (먼저 b 로 빈 바닥 기억)")
+    if buttons:
+        print("게임(조작: 버튼)을 띄워 두고, 카메라 화면에서 둥근 버튼(통) 가운데를 1→2→3→4 순서로 클릭하세요.")
+        print("  " + " → ".join(BTN_KO) + "   (오른쪽 클릭: 되돌리기, q: 취소)")
+        print("  버튼이 화면에 안 보이면: 버튼 위를 손바닥으로 누른 채 스페이스 (먼저 b 로 빈 바닥 기억)")
+    else:
+        print("게임에서 F2로 마커를 띄우고, 카메라 화면에서 마커 1→2→3→4 를 클릭하세요. (오른쪽 클릭: 되돌리기, q: 취소)")
+        print("  마커가 화면에 안 보이면: 마커 위를 손바닥으로 누른 채 스페이스 (먼저 b 로 빈 바닥 기억)")
     bg_frames = 0
     try:
         while len(pts) < 4:
@@ -453,12 +475,14 @@ def calibrate(args):
                 for b in blobs[:1]:
                     cv2.circle(view, (int(b[0]), int(b[1])), 14, (0, 255, 255), 2)
             for i, p in enumerate(pts):
-                cv2.drawMarker(view, (int(p[0]), int(p[1])), (0, 255, 0), cv2.MARKER_CROSS, 26, 2)
-                cv2.putText(view, str(i + 1), (int(p[0]) + 8, int(p[1]) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
-            cv2.putText(view, "Click marker %d  (right click: undo, v: color/IR, b: floor, SPACE: touch, q: quit)" % (len(pts) + 1),
-                        (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4)
-            cv2.putText(view, "Click marker %d  (right click: undo, v: color/IR, b: floor, SPACE: touch, q: quit)" % (len(pts) + 1),
-                        (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
+                c = COLORS[i] if buttons else (0, 255, 0)
+                cv2.drawMarker(view, (int(p[0]), int(p[1])), c, cv2.MARKER_CROSS, 26, 2)
+                cv2.putText(view, str(i + 1), (int(p[0]) + 8, int(p[1]) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.8, c, 2)
+            what = ("Click center of button " + BTN[len(pts)]) if buttons else ("Click marker %d" % (len(pts) + 1))
+            for col, th in (((0, 0, 0), 4), ((255, 255, 255), 1)):
+                cv2.putText(view, what, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, th)
+                cv2.putText(view, "right click: undo   v: color/IR   b: floor   SPACE: touch   q: quit",
+                            (10, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, th)
             cv2.imshow("calibrate", view)
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
@@ -482,6 +506,14 @@ def calibrate(args):
                 state["undo"] = False
                 if pts:
                     pts.pop()
+        if buttons:
+            d = [math.dist(pts[i], pts[(i + 1) % 4]) for i in range(4)]
+            radius = 0.12 * sum(d) / 4.0
+            with open(args.buttons_file, "w", encoding="utf-8") as f:
+                json.dump({"centers": [list(map(float, p)) for p in pts], "radius": radius,
+                           "size": [int(depth.shape[1]), int(depth.shape[0])]}, f, indent=2)
+            print("버튼 보정 완료 → %s (자리 반지름 %.0f픽셀)" % (args.buttons_file, radius))
+            return
         markers = marker_viewports(args.aspect)
         H = cv2.getPerspectiveTransform(np.array(pts, dtype=np.float32), np.array(markers, dtype=np.float32))
         with open(args.calib, "w", encoding="utf-8") as f:
@@ -538,6 +570,7 @@ def _run(args):
     last_snap = 0.0
 
     zones = None
+    zone_scale_now = 1.0
     buttons = args.mode == "buttons"
     area_key = "zone_area" if buttons else "min_area"
     if args.show:
@@ -546,6 +579,8 @@ def _run(args):
         cv2.createTrackbar("max h mm", "touch", int(s["max_h"]), 400, lambda v: None)
         cv2.createTrackbar("min area", "touch", int(s[area_key]), 1000 if buttons else 2000, lambda v: None)
         cv2.createTrackbar("noise x10", "touch", int(round(s["noise_k"] * 10)), 100, lambda v: None)
+        if buttons:
+            cv2.createTrackbar("zone size %", "touch", int(round(s["zone_scale"] * 100)), 200, lambda v: None)
     print("방식:", "4개 둥근 버튼 자리만" if buttons else "원 안 어디든 (최대 %d곳)" % args.max_points)
     print("전송 → %s:%d   (b: 빈 바닥 다시 기억, s: 설정 저장, q: 종료)" % target)
     print("빈 바닥 기억 중… 바닥 위(화면 안)에서 비켜 주세요.")
@@ -563,9 +598,13 @@ def _run(args):
             if det is None:
                 det = TouchDetector(depth.shape)
                 if buttons:
-                    zones = Zones(depth.shape, H, aspect)
+                    btn = load_buttons(args.buttons_file)
+                    if btn is None:
+                        print("[알림] touch_buttons.json 이 없어 마커 보정으로 버튼 자리를 계산합니다. touch_calibrate.bat 로 버튼을 직접 찍으면 더 정확해요.")
+                    zones = Zones(depth.shape, H, aspect, btn, s["zone_scale"])
+                    zone_scale_now = s["zone_scale"]
                     print("버튼 자리 넓이(픽셀):", zones.area)
-                if H is not None:
+                if H is not None and not buttons:
                     Hinv = np.linalg.inv(H)
                     poly = cv2.perspectiveTransform(np.array([circle_viewports(aspect)], dtype=np.float64), Hinv)[0]
                     det.set_roi_polygon(poly)
@@ -574,6 +613,13 @@ def _run(args):
                 s["max_h"] = max(s["min_h"] + 5, cv2.getTrackbarPos("max h mm", "touch"))
                 s[area_key] = max(5, cv2.getTrackbarPos("min area", "touch"))
                 s["noise_k"] = cv2.getTrackbarPos("noise x10", "touch") / 10.0
+                if buttons:
+                    s["zone_scale"] = max(0.3, cv2.getTrackbarPos("zone size %", "touch") / 100.0)
+                    if zones is not None and abs(s["zone_scale"] - zone_scale_now) > 1e-3:
+                        old_on = zones.on
+                        zones = Zones(depth.shape, H, aspect, load_buttons(args.buttons_file), s["zone_scale"])
+                        zones.on = old_on
+                        zone_scale_now = s["zone_scale"]
 
             if bg_frames > 0:
                 det.add_background(depth)
@@ -603,11 +649,11 @@ def _run(args):
                     for i in pressed:
                         print("버튼 %d 누름" % (i + 1))
                     for i in released:
-                        lines.append("%d -1 -1" % (i + 1))
+                        lines.append("B%d 0" % (i + 1))
+                # 게임에는 「몇 번 버튼이 눌려 있음」을 그대로 보냄 (투사 위치·크기 보정과 상관없이 정확)
                 for i in range(4):
                     if zones is not None and zones.on[i]:
-                        cx, cy = zones.centers_vp[i]
-                        lines.append("%d %.4f %.4f" % (i + 1, cx, cy))
+                        lines.append("B%d 1" % (i + 1))
                 gone = []
             else:
                 gone = tracker.update(blobs, now)
@@ -689,7 +735,7 @@ def _run(args):
                     if zones is not None:
                         for i in range(4):
                             if zones.on[i]:
-                                sock.sendto(("%d -1 -1\n" % (i + 1)).encode("utf-8"), target)
+                                sock.sendto(("B%d 0\n" % (i + 1)).encode("utf-8"), target)
                         zones.on = [False] * 4
                     bg_frames = args.bg_frames
                     print("빈 바닥 다시 기억 중… 비켜 주세요.")
@@ -830,7 +876,9 @@ def _main():
     ap.add_argument("--aspect", type=float, default=16 / 9, help="게임 화면 가로/세로 비율 (기본 16:9, 16:10이면 1.6)")
     ap.add_argument("--calib", default=os.path.join(HERE, "touch_calib.json"))
     ap.add_argument("--settings", default=os.path.join(HERE, "touch_settings.json"))
-    ap.add_argument("--calibrate", action="store_true", help="보정 모드 (마커 4개 클릭)")
+    ap.add_argument("--calibrate", action="store_true", help="마커 보정 (원 안 어디든 방식용, 마커 4개 클릭)")
+    ap.add_argument("--calibrate-buttons", action="store_true", help="버튼 보정 (둥근 버튼 4개 가운데 클릭)")
+    ap.add_argument("--buttons-file", default=os.path.join(HERE, "touch_buttons.json"))
     ap.add_argument("--show", action="store_true", help="카메라 화면과 조절 막대 보기")
     ap.add_argument("--check", action="store_true", help="설치·카메라 점검")
     ap.add_argument("--check-step", default=None, help=argparse.SUPPRESS)
@@ -842,7 +890,7 @@ def _main():
         check_step(args.check_step)
     elif args.check:
         check()
-    elif args.calibrate:
+    elif args.calibrate or args.calibrate_buttons:
         calibrate(args)
     else:
         run(args)
