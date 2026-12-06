@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+"""
+Intel RealSense 깊이 카메라로 바닥 터치 인식 → Unity 바다 놀이 게임으로 UDP 전송
+
+천장(또는 높은 곳)에 단 RealSense(D415/D435/D455 등)가 바닥을 내려다보며
+「빈 바닥」 깊이를 기억해 두고, 바닥에서 조금(기본 1~12cm) 떠 있는 것만 터치로 봅니다.
+→ 바닥에 닿은 손·발은 터치, 서 있는 몸·지나가는 팔은 터치가 아님.
+
+설치 (한 번):  setup_realsense.bat  (또는  py -3 -m pip install -r requirements_realsense.txt)
+
+1) 보정 (설치 후 한 번):  touch_calibrate.bat  (python realsense_touch.py --calibrate)
+   - 게임(아무 게임이나)을 프로젝터에 띄우고 F2 → 둥근 화면 안에 보정 마커 1~4가 나옴
+   - 카메라 화면에서 마커 1 → 2 → 3 → 4 를 차례로 마우스로 클릭 (오른쪽 클릭 = 되돌리기)
+     · 마우스 대신 마커 위를 손으로 누르고 스페이스를 눌러도 됨
+   - 4개를 찍으면 touch_calib.json 저장
+2) 실행:  touch_start.bat  (python realsense_touch.py --show)
+   - 시작할 때 바닥에 아무것도 없어야 함 (빈 바닥을 2초간 기억). 나중에 b 키로 다시 기억
+   - 창의 막대로 「터치 높이」「최소 크기」를 조절, s 키로 저장, q 종료
+
+보내는 메시지: "3 0.5230 0.3310\n" (터치 번호 1~8, 화면 가로, 세로 / 원점 왼쪽 위)
+              "3 -1 -1"  → 3번 터치가 떨어짐
+"""
+import argparse
+import json
+import math
+import os
+import socket
+import sys
+import time
+
+import cv2
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+COLORS = [(90, 107, 255), (63, 210, 255), (151, 220, 61), (255, 169, 90),
+          (255, 120, 220), (120, 255, 255), (200, 200, 255), (160, 255, 160)]
+
+
+def marker_viewports(aspect):
+    """Unity PondGame.MarkerViewports() 와 같은 식 (ir_tracker.py 와 같음).
+    둥근 화면 안 대각선 4곳 (왼쪽 위 → 오른쪽 위 → 오른쪽 아래 → 왼쪽 아래), 원점 왼쪽 위."""
+    m = min(aspect, 1.0)
+    r = 0.735 * m
+    out = []
+    for deg in (135, 45, 315, 225):
+        a = math.radians(deg)
+        out.append((0.5 + r * math.cos(a) / (2 * aspect), 0.5 - r * math.sin(a) / 2))
+    return out
+
+
+def circle_viewports(aspect, scale=1.02, n=72):
+    """둥근 게임 화면 테두리 (반지름 = 화면 짧은 변 × 0.98 / 2) 를 뷰포트 좌표로"""
+    m = min(aspect, 1.0)
+    r = 0.98 * m * scale
+    return [(0.5 + r * math.cos(t) / (2 * aspect), 0.5 - r * math.sin(t) / 2)
+            for t in np.linspace(0, 2 * math.pi, n, endpoint=False)]
+
+
+# ---------------------------------------------------------------------------- 설정 저장
+DEFAULTS = {"min_h": 10, "max_h": 120, "min_area": 120, "smooth": 0.55}
+
+
+def load_settings(path):
+    s = dict(DEFAULTS)
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                s.update(json.load(f))
+        except Exception as e:  # noqa: BLE001
+            print("[경고] 설정 파일을 읽지 못했습니다:", e)
+    return s
+
+
+def save_settings(path, s):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(s, f, indent=2)
+    print("설정 저장 →", path)
+
+
+def load_calib(path):
+    if not os.path.exists(path):
+        print("[경고] %s 가 없습니다. touch_calibrate.bat 로 보정하기 전까지는 카메라 화면 비율 그대로 보냅니다." % path)
+        return None, None
+    with open(path, encoding="utf-8") as f:
+        c = json.load(f)
+    return np.array(c["H"], dtype=np.float64), c.get("aspect")
+
+
+# ---------------------------------------------------------------------------- 터치 찾기 (카메라와 무관, 테스트 가능)
+class TouchDetector:
+    """빈 바닥 깊이(mm)를 기억하고, 바닥에서 min_h~max_h mm 떠 있는 덩어리를 터치로 찾음."""
+
+    def __init__(self, shape):
+        self.shape = shape
+        self.bg = None
+        self.roi = np.ones(shape, np.uint8)
+        self._stack = []
+
+    # 빈 바닥 기억 ---------------------------------------------------------------
+    def begin_background(self):
+        self._stack = []
+        self.bg = None
+
+    def add_background(self, depth_mm):
+        self._stack.append(depth_mm.astype(np.float32))
+
+    def finish_background(self):
+        st = np.stack(self._stack)
+        st[st <= 0] = np.nan
+        with np.errstate(all="ignore"):
+            bg = np.nanmedian(st, axis=0)
+        bg = np.nan_to_num(bg, nan=0.0).astype(np.float32)
+        # 작은 구멍(깊이 없음)은 주변 바닥 값으로 메움
+        k = np.ones((5, 5), np.uint8)
+        for _ in range(4):
+            holes = bg <= 0
+            if not holes.any():
+                break
+            bg = np.where(holes, cv2.dilate(bg, k), bg)
+        self.bg = bg
+        self._stack = []
+
+    @property
+    def collecting(self):
+        return self.bg is None
+
+    def set_roi_polygon(self, pts):
+        self.roi = np.zeros(self.shape, np.uint8)
+        cv2.fillPoly(self.roi, [np.round(np.array(pts)).astype(np.int32)], 1)
+
+    # 한 프레임 ---------------------------------------------------------------------
+    def detect(self, depth_mm, min_h, max_h, min_area, max_points=8):
+        """반환: (터치 목록 [(x, y, 넓이)], 높이 지도 mm)"""
+        d = depth_mm.astype(np.float32)
+        h = self.bg - d
+        valid = (d > 0) & (self.bg > 0)
+        touch = valid & (h >= min_h) & (h <= max_h) & (self.roi > 0)
+        m = touch.astype(np.uint8) * 255
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+        n, _, stats, cents = cv2.connectedComponentsWithStats(m)
+        blobs = []
+        for i in range(1, n):
+            a = int(stats[i, cv2.CC_STAT_AREA])
+            if a >= min_area:
+                blobs.append((float(cents[i][0]), float(cents[i][1]), a))
+        blobs.sort(key=lambda b: -b[2])
+        return blobs[:max_points], np.where(valid, h, 0)
+
+
+class Tracker:
+    """프레임 사이 같은 터치에 같은 번호(1~max)를 붙임. 잠깐 끊겨도(0.12초) 이어 줌."""
+
+    def __init__(self, max_points=8, match_px=70, keep_sec=0.12):
+        self.max = max_points
+        self.match2 = match_px * match_px
+        self.keep = keep_sec
+        self.tracks = {}  # id -> dict(x, y, last)
+
+    def update(self, blobs, now):
+        free = list(range(len(blobs)))
+        for tid, t in sorted(self.tracks.items(), key=lambda kv: -kv[1]["last"]):
+            best, bd = None, self.match2
+            for bi in free:
+                dx, dy = blobs[bi][0] - t["x"], blobs[bi][1] - t["y"]
+                if dx * dx + dy * dy < bd:
+                    best, bd = bi, dx * dx + dy * dy
+            if best is not None:
+                t["x"], t["y"], t["last"] = blobs[best][0], blobs[best][1], now
+                free.remove(best)
+        for bi in free:
+            ids = [i for i in range(1, self.max + 1) if i not in self.tracks]
+            if not ids:
+                break
+            self.tracks[ids[0]] = {"x": blobs[bi][0], "y": blobs[bi][1], "last": now, "new": True}
+        gone = [tid for tid, t in self.tracks.items() if now - t["last"] > self.keep]
+        for tid in gone:
+            del self.tracks[tid]
+        return gone
+
+
+def parent_alive(pid):
+    """게임 런처(부모)가 아직 켜져 있나 (Windows). 런처가 꺼지면 같이 끝나려고 씀."""
+    if not pid:
+        return True
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    code = ctypes.c_ulong()
+    ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+    k32.CloseHandle(h)
+    return bool(ok) and code.value == 259  # STILL_ACTIVE
+
+
+def to_viewport(H, size, x, y):
+    if H is None:
+        w, h = size
+        return x / w, y / h
+    p = cv2.perspectiveTransform(np.array([[[x, y]]], dtype=np.float64), H)[0][0]
+    return float(p[0]), float(p[1])
+
+
+# ---------------------------------------------------------------------------- 카메라
+class Camera:
+    def __init__(self, width, height, fps):
+        try:
+            import pyrealsense2 as rs
+        except ImportError:
+            sys.exit("pyrealsense2 가 없습니다. setup_realsense.bat 를 먼저 실행하세요.")
+        self.rs = rs
+        ctx = rs.context()
+        if len(ctx.query_devices()) == 0:
+            sys.exit("RealSense 카메라를 찾지 못했습니다. USB 3 포트에 꽂혀 있는지 확인하세요.")
+        dev = ctx.query_devices()[0]
+        print("카메라:", dev.get_info(rs.camera_info.name), dev.get_info(rs.camera_info.serial_number))
+        self.pipe = rs.pipeline()
+        cfg = rs.config()
+        cfg.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
+        cfg.enable_stream(rs.stream.infrared, 1, width, height, rs.format.y8, fps)
+        try:
+            prof = self.pipe.start(cfg)
+        except RuntimeError:
+            print("[알림] %dx%d@%d 를 지원하지 않아 기본 해상도로 엽니다." % (width, height, fps))
+            cfg = rs.config()
+            cfg.enable_stream(rs.stream.depth)
+            cfg.enable_stream(rs.stream.infrared, 1)
+            prof = self.pipe.start(cfg)
+        self.sensor = prof.get_device().first_depth_sensor()
+        self.scale_mm = self.sensor.get_depth_scale() * 1000.0
+        if self.sensor.supports(rs.option.visual_preset):
+            try:
+                self.sensor.set_option(rs.option.visual_preset, 3)  # High Accuracy
+            except Exception:  # noqa: BLE001
+                pass
+        self.spatial = rs.spatial_filter()
+        self.temporal = rs.temporal_filter()
+
+    def emitter(self, on):
+        if self.sensor.supports(self.rs.option.emitter_enabled):
+            self.sensor.set_option(self.rs.option.emitter_enabled, 1 if on else 0)
+
+    def read(self):
+        """(깊이 mm float32, 적외선 영상 uint8)"""
+        fs = self.pipe.wait_for_frames(2000)
+        d = fs.get_depth_frame()
+        ir = fs.get_infrared_frame(1)
+        if not d or not ir:
+            return None, None
+        d = self.temporal.process(self.spatial.process(d))
+        depth = np.asanyarray(d.get_data()).astype(np.float32) * self.scale_mm
+        return depth, np.asanyarray(ir.get_data())
+
+    def close(self):
+        try:
+            self.pipe.stop()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# ---------------------------------------------------------------------------- 보정
+def calibrate(args):
+    cam = Camera(args.width, args.height, args.fps)
+    cam.emitter(False)  # 점무늬 레이저를 꺼서 바닥에 비친 마커가 잘 보이게
+    det = None
+    pts = []
+    state = {"click": None, "undo": False}
+
+    def on_mouse(ev, x, y, flags, _):
+        if ev == cv2.EVENT_LBUTTONDOWN:
+            state["click"] = (x, y)
+        elif ev == cv2.EVENT_RBUTTONDOWN:
+            state["undo"] = True
+
+    cv2.namedWindow("calibrate")
+    cv2.setMouseCallback("calibrate", on_mouse)
+    print("게임에서 F2로 마커를 띄우고, 카메라 화면에서 마커 1→2→3→4 를 클릭하세요. (오른쪽 클릭: 되돌리기, q: 취소)")
+    print("  마커가 화면에 안 보이면: 마커 위를 손바닥으로 누른 채 스페이스 (먼저 b 로 빈 바닥 기억)")
+    bg_frames = 0
+    try:
+        while len(pts) < 4:
+            depth, ir = cam.read()
+            if depth is None:
+                continue
+            if det is None:
+                det = TouchDetector(depth.shape)
+            if bg_frames > 0:
+                det.add_background(depth)
+                bg_frames -= 1
+                if bg_frames == 0:
+                    det.finish_background()
+                    print("  빈 바닥을 기억했습니다.")
+            view = cv2.cvtColor(cv2.equalizeHist(ir), cv2.COLOR_GRAY2BGR)
+            blobs = []
+            if det.bg is not None and bg_frames == 0:
+                blobs, _ = det.detect(depth, args_val(args, "min_h"), args_val(args, "max_h"), args_val(args, "min_area"))
+                for b in blobs[:1]:
+                    cv2.circle(view, (int(b[0]), int(b[1])), 14, (0, 255, 255), 2)
+            for i, p in enumerate(pts):
+                cv2.drawMarker(view, (int(p[0]), int(p[1])), (0, 255, 0), cv2.MARKER_CROSS, 26, 2)
+                cv2.putText(view, str(i + 1), (int(p[0]) + 8, int(p[1]) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
+            cv2.putText(view, "Click marker %d  (right click: undo, b: floor, SPACE: touch, q: quit)" % (len(pts) + 1),
+                        (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+            cv2.imshow("calibrate", view)
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord("q"):
+                print("취소했습니다.")
+                return
+            if key == ord("b"):
+                cam.emitter(True)
+                det.begin_background()
+                bg_frames = 45
+                print("  빈 바닥 기억 중… (바닥에서 비켜 주세요)")
+            if key == ord(" ") and blobs:
+                pts.append((blobs[0][0], blobs[0][1]))
+                print("  마커 %d: 터치 (%.1f, %.1f)" % (len(pts), blobs[0][0], blobs[0][1]))
+            if state["click"] is not None:
+                pts.append(state["click"])
+                print("  마커 %d: 클릭 (%d, %d)" % (len(pts), state["click"][0], state["click"][1]))
+                state["click"] = None
+            if state["undo"]:
+                state["undo"] = False
+                if pts:
+                    pts.pop()
+        markers = marker_viewports(args.aspect)
+        H = cv2.getPerspectiveTransform(np.array(pts, dtype=np.float32), np.array(markers, dtype=np.float32))
+        with open(args.calib, "w", encoding="utf-8") as f:
+            json.dump({"H": H.tolist(), "camera_points": pts, "markers": markers, "aspect": args.aspect,
+                       "size": [int(depth.shape[1]), int(depth.shape[0])]}, f, indent=2)
+        print("보정 완료 →", args.calib)
+    finally:
+        cam.emitter(True)
+        cam.close()
+        cv2.destroyAllWindows()
+
+
+def args_val(args, key):
+    return getattr(args, "_settings")[key]
+
+
+# ---------------------------------------------------------------------------- 실행
+def run(args):
+    # 런처가 끌 수 있게 내 프로세스 번호를 남김
+    pid_file = os.path.join(HERE, "touch.pid")
+    try:
+        with open(pid_file, "w") as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        pid_file = None
+    try:
+        _run(args)
+    finally:
+        if pid_file and os.path.exists(pid_file):
+            try:
+                with open(pid_file) as f:
+                    mine = f.read().strip() == str(os.getpid())
+                if mine:
+                    os.remove(pid_file)
+            except OSError:
+                pass
+
+
+def _run(args):
+    H, cal_aspect = load_calib(args.calib)
+    aspect = cal_aspect or args.aspect
+    cam = Camera(args.width, args.height, args.fps)
+    cam.emitter(True)
+    s = args._settings
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    target = (args.host, args.port)
+    det = None
+    tracker = Tracker(args.max_points, args.match)
+    smooth = {}
+    bg_frames = args.bg_frames
+    frames, t0 = 0, time.time()
+    last_send = 0.0
+    last_parent_check = 0.0
+
+    if args.show:
+        cv2.namedWindow("touch")
+        cv2.createTrackbar("min h mm", "touch", int(s["min_h"]), 80, lambda v: None)
+        cv2.createTrackbar("max h mm", "touch", int(s["max_h"]), 400, lambda v: None)
+        cv2.createTrackbar("min area", "touch", int(s["min_area"]), 2000, lambda v: None)
+    print("전송 → %s:%d   (b: 빈 바닥 다시 기억, s: 설정 저장, q: 종료)" % target)
+    print("빈 바닥 기억 중… 바닥 위(화면 안)에서 비켜 주세요.")
+    try:
+        while True:
+            depth, ir = cam.read()
+            if depth is None:
+                continue
+            now = time.time()
+            if args.parent_pid and now - last_parent_check > 1.0:
+                last_parent_check = now
+                if not parent_alive(args.parent_pid):
+                    print("게임이 꺼져서 터치 인식도 끝냅니다.")
+                    break
+            if det is None:
+                det = TouchDetector(depth.shape)
+                if H is not None:
+                    Hinv = np.linalg.inv(H)
+                    poly = cv2.perspectiveTransform(np.array([circle_viewports(aspect)], dtype=np.float64), Hinv)[0]
+                    det.set_roi_polygon(poly)
+            if args.show:
+                s["min_h"] = max(1, cv2.getTrackbarPos("min h mm", "touch"))
+                s["max_h"] = max(s["min_h"] + 5, cv2.getTrackbarPos("max h mm", "touch"))
+                s["min_area"] = max(10, cv2.getTrackbarPos("min area", "touch"))
+
+            if bg_frames > 0:
+                det.add_background(depth)
+                bg_frames -= 1
+                if bg_frames == 0:
+                    det.finish_background()
+                    print("빈 바닥을 기억했습니다. 이제 터치를 보냅니다.")
+                blobs, hmap = [], None
+            else:
+                blobs, hmap = det.detect(depth, s["min_h"], s["max_h"], s["min_area"], args.max_points)
+
+            gone = tracker.update(blobs, now)
+            lines = []
+            for tid, t in sorted(tracker.tracks.items()):
+                vx, vy = to_viewport(H, (depth.shape[1], depth.shape[0]), t["x"], t["y"])
+                if tid in smooth and not t.get("new"):
+                    sx, sy = smooth[tid]
+                    k = s["smooth"]
+                    vx, vy = sx + (vx - sx) * k, sy + (vy - sy) * k
+                t["new"] = False
+                smooth[tid] = (vx, vy)
+                if 0 <= vx <= 1 and 0 <= vy <= 1:
+                    lines.append("%d %.4f %.4f" % (tid, vx, vy))
+            for tid in gone:
+                smooth.pop(tid, None)
+                lines.append("%d -1 -1" % tid)
+            if lines:
+                sock.sendto(("\n".join(lines) + "\n").encode("utf-8"), target)
+                last_send = now
+            frames += 1
+
+            if args.show:
+                if hmap is None:
+                    view = cv2.cvtColor(cv2.equalizeHist(ir), cv2.COLOR_GRAY2BGR)
+                    cv2.putText(view, "learning empty floor...", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 220, 255), 2)
+                else:
+                    hm = np.clip(hmap / max(1.0, s["max_h"] * 2.0) * 255.0, 0, 255).astype(np.uint8)
+                    view = cv2.applyColorMap(hm, cv2.COLORMAP_TURBO)
+                    gray = cv2.cvtColor(cv2.equalizeHist(ir), cv2.COLOR_GRAY2BGR)
+                    view = cv2.addWeighted(view, 0.55, gray, 0.45, 0)
+                    if det.roi is not None:
+                        cnts, _ = cv2.findContours(det.roi.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                        cv2.drawContours(view, cnts, -1, (255, 255, 255), 1)
+                for tid, t in tracker.tracks.items():
+                    c = COLORS[(tid - 1) % len(COLORS)]
+                    cv2.circle(view, (int(t["x"]), int(t["y"])), 16, c, 3)
+                    cv2.putText(view, str(tid), (int(t["x"]) + 18, int(t["y"])), cv2.FONT_HERSHEY_SIMPLEX, 0.8, c, 2)
+                fps = frames / max(1e-3, now - t0)
+                cv2.putText(view, "%.0f fps  touches:%d  h %d-%dmm%s" % (fps, len(tracker.tracks), s["min_h"], s["max_h"],
+                                                                            "" if H is not None else "  (NOT CALIBRATED)"),
+                            (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+                cv2.imshow("touch", view)
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord("q"):
+                    break
+                if key == ord("b"):
+                    det.begin_background()
+                    tracker.tracks.clear()
+                    bg_frames = args.bg_frames
+                    print("빈 바닥 다시 기억 중… 비켜 주세요.")
+                if key == ord("s"):
+                    save_settings(args.settings, s)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        cam.close()
+        cv2.destroyAllWindows()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="RealSense 바닥 터치 인식 → UDP")
+    ap.add_argument("--width", type=int, default=848)
+    ap.add_argument("--height", type=int, default=480)
+    ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=7777)
+    ap.add_argument("--max-points", type=int, default=8, help="동시에 보낼 터치 수 (최대 8)")
+    ap.add_argument("--match", type=float, default=70, help="프레임 사이 같은 터치로 이어볼 거리 (픽셀)")
+    ap.add_argument("--bg-frames", type=int, default=60, help="빈 바닥을 기억할 프레임 수 (30fps 기준 2초)")
+    ap.add_argument("--aspect", type=float, default=16 / 9, help="게임 화면 가로/세로 비율 (기본 16:9, 16:10이면 1.6)")
+    ap.add_argument("--calib", default=os.path.join(HERE, "touch_calib.json"))
+    ap.add_argument("--settings", default=os.path.join(HERE, "touch_settings.json"))
+    ap.add_argument("--calibrate", action="store_true", help="보정 모드 (마커 4개 클릭)")
+    ap.add_argument("--show", action="store_true", help="카메라 화면과 조절 막대 보기")
+    ap.add_argument("--parent-pid", type=int, default=0, help="이 프로그램이 꺼지면 같이 끝냄 (런처가 넣어 줌)")
+    args = ap.parse_args()
+    args.max_points = max(1, min(8, args.max_points))
+    args._settings = load_settings(args.settings)
+    if args.calibrate:
+        calibrate(args)
+    else:
+        run(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -50,6 +50,7 @@ namespace FishPond
             public float itemScale = 1f;       // 생물·쓰레기 크기 배율 (0.5 ~ 2)
             public int monitor = 0;            // 게임을 띄울 모니터 번호 (0부터, 연결 순서)
             public string monitorName = "";    // 그 모니터 이름 (연결 순서가 바뀌어도 같은 모니터를 찾게)
+            public bool touchCamera = false;   // RealSense 바닥 터치 인식 프로그램을 런처가 자동으로 켬
         }
 
         // ---------------------------------------------------------------- 모니터

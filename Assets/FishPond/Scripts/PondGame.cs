@@ -148,6 +148,19 @@ namespace FishPond
             return true;
         }
 
+        /// <summary>센서(카메라)가 새로 찾은 점(터치)마다 바닥에 작은 물결 → 인식된 걸 눈으로 확인</summary>
+        readonly bool[] sensorSeen = new bool[TrackingReceiver.MaxPoints];
+        void UpdateTouchFeedback()
+        {
+            for (int j = 0; j < TrackingReceiver.MaxPoints; j++)
+            {
+                Vector2 p;
+                bool on = SensorPoint(j, out p);
+                if (on && !sensorSeen[j]) fx.Ripple(p, circleR * 0.05f, new Color(1f, 1f, 1f, 0.8f));
+                sensorSeen[j] = on;
+            }
+        }
+
         /// <summary>위치에서 가장 가까운 자리(각도 기준)의 플레이어</summary>
         protected int NearestPlayer(Vector2 p)
         {
@@ -652,6 +665,7 @@ namespace FishPond
             UpdateAmbient(dt);
             if (state != GameState.Paused)
             {
+                UpdateTouchFeedback();
                 if (!UsesNets) UpdateCustomInput(dt);
                 else if (ButtonMode) UpdateButtonInput(dt);
                 else UpdateInput(dt);
@@ -811,7 +825,7 @@ namespace FishPond
                 Vector2 bp; float br;
                 bool inside = false;
                 if (tracker != null && ButtonAt(i, out bp, out br))
-                    for (int j = 0; j < 4 && !inside; j++)
+                    for (int j = 0; j < TrackingReceiver.MaxPoints && !inside; j++)
                     {
                         Vector2 vp;
                         if (tracker.TryGet(j, 0.3, out vp) && Vector2.Distance(ViewportToStage(vp), bp) < br * ButtonTouchScale) inside = true;

@@ -36,7 +36,7 @@ namespace FishPond
         readonly List<Swing> swings = new List<Swing>();
         readonly HashSet<int> downPointers = new HashSet<int>(), nowPointers = new HashSet<int>();
         readonly List<InputBridge.Pointer> ptrs = new List<InputBridge.Pointer>();
-        readonly bool[] sensorDown = new bool[4];
+        readonly bool[] sensorDown = new bool[TrackingReceiver.MaxPoints];
 
         const int MaxCrabs = 6;
 
@@ -782,7 +782,7 @@ namespace FishPond
             downPointers.RemoveWhere(id => !nowPointers.Contains(id));
 
             // 센서: 점(손·발)이 새로 나타나면 그 자리를 콩
-            for (int j = 0; j < 4; j++)
+            for (int j = 0; j < TrackingReceiver.MaxPoints; j++)
             {
                 Vector2 sp;
                 bool on = SensorPoint(j, out sp);

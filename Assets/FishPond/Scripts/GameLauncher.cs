@@ -62,6 +62,7 @@ namespace FishPond
                 LauncherSession.BootHandled = true;
                 if (d.mode == 1 && d.autoRunOnBoot && LauncherSession.SelectedGames().Count > 0) bootCountdown = 10f;
                 LauncherSession.ApplyMonitor();   // 프로그램을 켜면 저장해 둔 모니터로
+                if (d.touchCamera) TouchCamera.Start();
             }
         }
 
@@ -152,6 +153,21 @@ namespace FishPond
             if (Button(new Rect(x0 + pw - 380f, 62f, 380f, 56f), btnMode ? "조작: 버튼으로 잡기" : "조작: 뜰채 직접 움직이기", new Color(0.55f, 0.6f, 0.95f)))
             { d.controlMode = btnMode ? 1 : 0; LauncherSession.Save(); }
             DrawMonitors(x0, 62f);
+            // 터치 카메라 (오른쪽 위, 조작 버튼 아래)
+            {
+                var r = new Rect(x0 + pw - 380f, 122f, 380f, 34f);
+                bool tOn = d.touchCamera;
+                Fill(r, tOn ? new Color(0.2f, 0.5f, 0.35f, 0.95f) : new Color(0.1f, 0.17f, 0.22f, 0.92f));
+                GUI.Label(r, (tOn ? "터치 카메라 자동 켜기: 예" : "터치 카메라 자동 켜기: 아니오"), small);
+                if (GUI.Button(r, GUIContent.none, GUIStyle.none))
+                {
+                    d.touchCamera = !tOn;
+                    LauncherSession.Save();
+                    if (d.touchCamera) TouchCamera.Start(); else TouchCamera.Stop();
+                }
+                var st = new GUIStyle(small) { alignment = TextAnchor.MiddleRight };
+                GUI.Label(new Rect(x0 + pw - 700f, 122f, 310f, 34f), TouchCamera.Status, st);
+            }
 
             // 실행 방식
             float y = 160f;

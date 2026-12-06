@@ -55,3 +55,6 @@ tools/tracker/calib.json
 # OS
 .DS_Store
 Thumbs.db
+
+# 파이썬 캐시
+__pycache__/

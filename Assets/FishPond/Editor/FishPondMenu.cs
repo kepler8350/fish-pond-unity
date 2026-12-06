@@ -186,6 +186,7 @@ namespace FishPond.EditorTools
                 // CC BY 3D 모델 출처 표기를 실행파일 옆에 함께 넣음
                 if (ok && File.Exists("CREDITS.md"))
                     File.Copy("CREDITS.md", Path.Combine(Path.GetDirectoryName(exePath), "CREDITS.md"), true);
+                if (ok) CopyTracker(Path.Combine(Path.GetDirectoryName(exePath), "tracker"));
                 return ok;
             }
             finally
@@ -193,6 +194,22 @@ namespace FishPond.EditorTools
                 PlayerSettings.productName = oldName;
                 PlayerSettings.fullScreenMode = oldMode;
                 AssetDatabase.SaveAssets();   // 빌드 중 저장된 게임 이름이 ProjectSettings에 남지 않게
+            }
+        }
+
+        /// <summary>카메라 추적·RealSense 터치 프로그램을 실행파일 옆 tracker 폴더로 복사 (보정·설정 파일은 이미 있으면 그대로 둠)</summary>
+        static void CopyTracker(string dst)
+        {
+            const string src = "tools/tracker";
+            if (!Directory.Exists(src)) return;
+            Directory.CreateDirectory(dst);
+            foreach (var f in Directory.GetFiles(src))
+            {
+                var name = Path.GetFileName(f);
+                var ext = Path.GetExtension(f).ToLowerInvariant();
+                var to = Path.Combine(dst, name);
+                if (ext == ".py" || ext == ".bat" || ext == ".txt") File.Copy(f, to, true);
+                else if (ext == ".json" && !File.Exists(to)) File.Copy(f, to, false);
             }
         }
 

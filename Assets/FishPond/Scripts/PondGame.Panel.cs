@@ -106,6 +106,9 @@ namespace FishPond
             {
                 string status = "수신 " + tracker.Packets + "회";
                 for (int i = 0; i < 4; i++) { Vector2 v; status += "  " + PlayerNames[i] + (tracker.TryGet(i, 0.3, out v) ? " O" : " -"); }
+                int touches = 0;
+                for (int i = 0; i < TrackingReceiver.MaxPoints; i++) { Vector2 v; if (tracker.TryGet(i, 0.3, out v)) touches++; }
+                status += "   터치 " + touches + "곳";
                 GUILayout.Label(status);
                 if (!string.IsNullOrEmpty(tracker.Error)) GUILayout.Label("<color=#ff8a7a>" + tracker.Error + "</color>", Rich());
             }

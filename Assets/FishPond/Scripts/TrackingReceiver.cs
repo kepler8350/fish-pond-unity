@@ -20,9 +20,11 @@ namespace FishPond
     /// </summary>
     public class TrackingReceiver : IDisposable
     {
+        /// <summary>받을 수 있는 점 수 (IR 뜰채 1~4, RealSense 터치 1~8)</summary>
+        public const int MaxPoints = 8;
         readonly object gate = new object();
-        readonly Vector2[] positions = new Vector2[4];
-        readonly double[] stamps = new double[4];
+        readonly Vector2[] positions = new Vector2[MaxPoints];
+        readonly double[] stamps = new double[MaxPoints];
         readonly Stopwatch clock = Stopwatch.StartNew();
 
         UdpClient udp;
@@ -90,7 +92,7 @@ namespace FishPond
                     if (!float.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out x)) continue;
                     if (!float.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out y)) continue;
                     int i = id - 1;
-                    if (i < 0 || i > 3) continue;
+                    if (i < 0 || i >= MaxPoints) continue;
                     if (x < 0f || y < 0f) { stamps[i] = 0; continue; }
                     positions[i] = new Vector2(x, y);
                     stamps[i] = now;
@@ -101,6 +103,8 @@ namespace FishPond
         /// <summary>maxAge초 안에 받은 좌표가 있으면 true</summary>
         public bool TryGet(int index, double maxAge, out Vector2 viewport)
         {
+            viewport = Vector2.zero;
+            if (index < 0 || index >= MaxPoints) return false;
             lock (gate)
             {
                 viewport = positions[index];
