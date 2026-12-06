@@ -61,6 +61,7 @@ namespace FishPond
             {
                 LauncherSession.BootHandled = true;
                 if (d.mode == 1 && d.autoRunOnBoot && LauncherSession.SelectedGames().Count > 0) bootCountdown = 10f;
+                LauncherSession.ApplyMonitor();   // 프로그램을 켜면 저장해 둔 모니터로
             }
         }
 
@@ -150,6 +151,7 @@ namespace FishPond
             bool btnMode = d.controlMode == 0;
             if (Button(new Rect(x0 + pw - 380f, 62f, 380f, 56f), btnMode ? "조작: 버튼으로 잡기" : "조작: 뜰채 직접 움직이기", new Color(0.55f, 0.6f, 0.95f)))
             { d.controlMode = btnMode ? 1 : 0; LauncherSession.Save(); }
+            DrawMonitors(x0, 62f);
 
             // 실행 방식
             float y = 160f;
@@ -256,6 +258,36 @@ namespace FishPond
                 GUI.Label(new Rect(r.x, r.y + 30f, r.width, 80f), Mathf.CeilToInt(bootCountdown) + "초 뒤 자동 실행을 시작해요", cardTitle);
                 if (Button(new Rect(r.x + 270f, r.y + 120f, 300f, 70f), "취소 (Esc)", new Color(0.85f, 0.45f, 0.4f))) bootCountdown = -1f;
             }
+        }
+
+        /// <summary>왼쪽 위: 연결된 모니터 수 + 게임 띄울 모니터 고르기</summary>
+        void DrawMonitors(float x, float y)
+        {
+            var list = LauncherSession.Displays;
+            int n = list.Count;
+            if (n == 0)
+            {
+                GUI.Label(new Rect(x, y, 420f, 56f), "모니터 정보를 알 수 없어요", small);
+                return;
+            }
+            int target = LauncherSession.TargetMonitor, cur = LauncherSession.CurrentMonitor;
+            GUI.Label(new Rect(x, y, 170f, 56f), "모니터 " + n + "대", header);
+            float bx = x + 170f;
+            for (int i = 0; i < n && i < 6; i++)
+            {
+                if (Button(new Rect(bx, y, 64f, 56f), (i + 1).ToString(), new Color(1f, 0.75f, 0.35f), i == target) && i != target)
+                    LauncherSession.SetMonitor(i);
+                bx += 72f;
+            }
+            var t = list[target];
+            string info = "게임 화면: " + (target + 1) + "번 · " + t.name + " (" + t.width + "×" + t.height + ")";
+#if UNITY_EDITOR
+            info += " · 에디터에서는 옮기지 않아요";
+#else
+            if (cur >= 0 && cur != target) info += " · 옮기는 중…";
+#endif
+            var st = new GUIStyle(small) { alignment = TextAnchor.MiddleLeft };
+            GUI.Label(new Rect(x, y + 58f, 900f, 34f), info, st);
         }
 
         public static string FormatMinutes(float m)

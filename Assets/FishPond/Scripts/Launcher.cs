@@ -48,6 +48,87 @@ namespace FishPond
             public int controlMode = 0;        // 0 버튼: 뜰채가 저절로 다니고 내 앞 버튼을 눌러 잡기, 1 뜰채를 직접 움직이기
             public float netScale = 1f;        // 뜰채 크기 배율 (0.5 ~ 2)
             public float itemScale = 1f;       // 생물·쓰레기 크기 배율 (0.5 ~ 2)
+            public int monitor = 0;            // 게임을 띄울 모니터 번호 (0부터, 연결 순서)
+            public string monitorName = "";    // 그 모니터 이름 (연결 순서가 바뀌어도 같은 모니터를 찾게)
+        }
+
+        // ---------------------------------------------------------------- 모니터
+        static readonly List<DisplayInfo> displays = new List<DisplayInfo>();
+        static float displaysAt = -999f;
+
+        /// <summary>지금 연결된 모니터 목록 (2초마다 새로 읽음)</summary>
+        public static List<DisplayInfo> Displays
+        {
+            get
+            {
+                if (Time.unscaledTime - displaysAt > 2f || displays.Count == 0)
+                {
+                    displaysAt = Time.unscaledTime;
+                    displays.Clear();
+                    try { Screen.GetDisplayLayout(displays); } catch (Exception) { }
+                }
+                return displays;
+            }
+        }
+
+        /// <summary>저장해 둔 게임 모니터의 지금 번호 (이름이 같은 모니터 우선, 없으면 번호, 그것도 없으면 0)</summary>
+        public static int TargetMonitor
+        {
+            get
+            {
+                var list = Displays;
+                if (list.Count == 0) return 0;
+                var d = Settings;
+                if (!string.IsNullOrEmpty(d.monitorName))
+                {
+                    if (d.monitor >= 0 && d.monitor < list.Count && list[d.monitor].name == d.monitorName) return d.monitor;
+                    for (int i = 0; i < list.Count; i++) if (list[i].name == d.monitorName) return i;
+                }
+                return Mathf.Clamp(d.monitor, 0, list.Count - 1);
+            }
+        }
+
+        /// <summary>지금 창이 떠 있는 모니터 번호 (모르면 -1)</summary>
+        public static int CurrentMonitor
+        {
+            get
+            {
+                var list = Displays;
+                DisplayInfo cur;
+                try { cur = Screen.mainWindowDisplayInfo; } catch (Exception) { return -1; }
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].handle == cur.handle) return i;
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].name == cur.name && list[i].width == cur.width && list[i].height == cur.height) return i;
+                return -1;
+            }
+        }
+
+        public static void SetMonitor(int i)
+        {
+            var list = Displays;
+            if (i < 0 || i >= list.Count) return;
+            Settings.monitor = i;
+            Settings.monitorName = list[i].name;
+            Save();
+            ApplyMonitor();
+        }
+
+        /// <summary>게임 창을 고른 모니터로 옮기고 그 모니터 해상도로 전체 화면 (에디터에서는 하지 않음)</summary>
+        public static void ApplyMonitor()
+        {
+#if !UNITY_EDITOR
+            var list = Displays;
+            if (list.Count < 2) return;
+            int t = TargetMonitor;
+            var target = list[t];
+            if (CurrentMonitor == t) return;
+            var mode = Screen.fullScreenMode;
+            if (mode == FullScreenMode.Windowed) mode = FullScreenMode.FullScreenWindow;
+            var op = Screen.MoveMainWindowTo(target, Vector2Int.zero);
+            if (op == null) return;
+            op.completed += _ => Screen.SetResolution(target.width, target.height, mode);
+#endif
         }
 
         static Data data;
