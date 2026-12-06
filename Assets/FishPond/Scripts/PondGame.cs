@@ -91,7 +91,7 @@ namespace FishPond
         readonly float[] pressCool = new float[4];
         readonly bool[] sensorInButton = new bool[4];
         readonly HashSet<int> pressPointers = new HashSet<int>();
-        static readonly KeyCode[][] PressKeys =
+        protected static readonly KeyCode[][] PressKeys =
         {
             new[] { KeyCode.Alpha1, KeyCode.Keypad1 }, new[] { KeyCode.Alpha2, KeyCode.Keypad2 },
             new[] { KeyCode.Alpha3, KeyCode.Keypad3 }, new[] { KeyCode.Alpha4, KeyCode.Keypad4 },
@@ -126,6 +126,35 @@ namespace FishPond
         protected virtual void RenderGame() { }
         /// <summary>F1 패널의 게임 고유 설정</summary>
         protected virtual void DrawGameSettings() { }
+        /// <summary>뜰채를 쓰는 게임인가 (거북이 알 지키기는 뜰채 대신 뿅망치)</summary>
+        protected virtual bool UsesNets { get { return true; } }
+        /// <summary>뜰채를 안 쓰는 게임의 입력 (매 프레임, 일시정지 중 제외)</summary>
+        protected virtual void UpdateCustomInput(float dt) { }
+
+        /// <summary>센서가 찾은 점 j (0~3)를 스테이지 좌표로</summary>
+        protected bool SensorPoint(int j, out Vector2 stagePos)
+        {
+            stagePos = Vector2.zero;
+            Vector2 vp;
+            if (tracker == null || !tracker.TryGet(j, 0.3, out vp)) return false;
+            stagePos = ViewportToStage(vp);
+            return true;
+        }
+
+        /// <summary>위치에서 가장 가까운 자리(각도 기준)의 플레이어</summary>
+        protected int NearestPlayer(Vector2 p)
+        {
+            float a = Mathf.Atan2(p.y, p.x) * Mathf.Rad2Deg;
+            int best = 0;
+            float bd = 999f;
+            for (int i = 0; i < 4; i++)
+            {
+                float d = Mathf.Abs(Mathf.DeltaAngle(a, PlayerDeg[i]));
+                if (d < bd) { bd = d; best = i; }
+            }
+            return best;
+        }
+
         /// <summary>버튼 방식: 뜰채가 돌아다닐 다음 지점</summary>
         protected virtual Vector2 PatrolPoint(int i)
         {
@@ -212,6 +241,7 @@ namespace FishPond
             fx = new Fx(stage);
             sfx = new Sfx(gameObject) { volume = settings.volume };
             for (int i = 0; i < 4; i++) nets[i] = new Net(i, PlayerColors[i], stage);
+            if (!UsesNets) foreach (var n in nets) n.go.SetActive(false);
 
             var subColor = new Color(0.8f, 0.93f, 0.92f);
             timerTexts = new[] { new FloorText(stage, "timerA", 80, Color.white, 1f), new FloorText(stage, "timerB", 80, Color.white, 1f) };
@@ -225,7 +255,7 @@ namespace FishPond
 
             CreateGameObjects();
             Vector2 bp; float br;
-            if (!BucketSlot(0, out bp, out br))
+            if (UsesNets && !BucketSlot(0, out bp, out br))
             {
                 pressButtons = new PressButton[4];
                 for (int i = 0; i < 4; i++) pressButtons[i] = new PressButton(i, PlayerColors[i], stage);
@@ -479,7 +509,7 @@ namespace FishPond
         void LayoutHint()
         {
             var info = LauncherSession.Find(MusicKey);
-            string text = ButtonMode ? ButtonHint : (info != null ? info.desc : null);
+            string text = (ButtonMode || !UsesNets) ? ButtonHint : (info != null ? info.desc : null);
             bool show = !string.IsNullOrEmpty(text);
             foreach (var t in hintTexts) t.Visible = show;
             if (!show) return;
@@ -615,7 +645,9 @@ namespace FishPond
             UpdateAmbient(dt);
             if (state != GameState.Paused)
             {
-                if (ButtonMode) UpdateButtonInput(dt); else UpdateInput(dt);
+                if (!UsesNets) UpdateCustomInput(dt);
+                else if (ButtonMode) UpdateButtonInput(dt);
+                else UpdateInput(dt);
                 UpdateNets(dt);
                 UpdateCreatures(dt);
                 UpdateGame(dt);
@@ -646,13 +678,13 @@ namespace FishPond
         }
 
         // ---------------------------------------------------------------- 입력 → 뜰채 목표 위치
-        Vector2 ScreenToStage(Vector2 screen)
+        protected Vector2 ScreenToStage(Vector2 screen)
         {
             var w = cam.ScreenToWorldPoint(new Vector3(screen.x, screen.y, 10f));
             return stage.InverseTransformPoint(w);
         }
 
-        Vector2 ViewportToStage(Vector2 vpTopLeft)
+        protected Vector2 ViewportToStage(Vector2 vpTopLeft)
         {
             var w = cam.ViewportToWorldPoint(new Vector3(vpTopLeft.x, 1f - vpTopLeft.y, 10f));
             return stage.InverseTransformPoint(w);
@@ -817,6 +849,7 @@ namespace FishPond
 
         void UpdateButtonHighlights(float dt)
         {
+            if (!UsesNets) return;
             for (int i = 0; i < 4; i++)
             {
                 var n = nets[i];
@@ -872,7 +905,7 @@ namespace FishPond
                 c.Update(dt, this);
                 if (c.fadingOut && c.alpha <= 0f) { OnCreatureRemoved(c); c.Destroy(); creatures.RemoveAt(i); }
             }
-            if (!IsPlaying || ButtonMode) return;
+            if (!IsPlaying || ButtonMode || !UsesNets) return;
 
             for (int ci = 0; ci < creatures.Count; ci++)
             {
@@ -1118,7 +1151,7 @@ namespace FishPond
             foreach (var ht in hintTexts)
             {
                 if (state == GameState.Results) { ht.Visible = false; continue; }
-                ht.Visible = ButtonMode || LauncherSession.Find(MusicKey) != null;
+                ht.Visible = ButtonMode || !UsesNets || LauncherSession.Find(MusicKey) != null;
                 ht.Alpha = state == GameState.Countdown ? 0.65f + 0.35f * Mathf.Sin(clock * 6f) : 1f;
             }
             RenderGame();

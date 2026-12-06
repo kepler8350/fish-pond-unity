@@ -261,6 +261,8 @@ namespace FishPond
             Add("jet", new Seg(300, 600, 0.12f, 1, 0.3f));
             Add("chomp", new Seg(190, 60, 0.16f, 2, 0.3f), new Seg(150, 50, 0.16f, 2, 0.26f, 0.13f));
             Add("shoo", new Seg(300, 750, 0.18f, 1, 0.4f));
+            // 뿅망치: 삑 하고 올라가는 소리 + 통 하는 소리
+            Add("bonk", new Seg(700, 1500, 0.07f, 0, 0.45f), new Seg(200, 90, 0.09f, 1, 0.5f, 0.02f));
             Add("hatch", new Seg(784, 1175, 0.12f, 0, 0.45f), new Seg(1046, 1568, 0.18f, 0, 0.4f, 0.1f));
         }
 

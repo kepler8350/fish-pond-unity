@@ -13,7 +13,7 @@ namespace FishPond
 
         float GuiScale { get { return Mathf.Max(1f, Screen.height / 1080f); } }
 
-        bool PointerOverPanel(Vector2 screen)
+        protected bool PointerOverPanel(Vector2 screen)
         {
             if (!showPanel) return false;
             float s = GuiScale;

@@ -6,11 +6,12 @@ namespace FishPond
     /// <summary>
     /// 게임 4 · 거북이 알 지키기 — 4명이 함께 하는 협동 방어 게임.
     /// 원 가운데 모래섬, 섬 한가운데 둥지에 거북이 알. 둘레는 바다.
+    ///  뜰채 대신 뿅망치: 화면(바닥)을 누르면 그 자리를 뿅망치가 「콩!」 내려침.
+    ///  (마우스·터치·센서 모두 같음. 숫자 키 1~4 = 그 자리에서 가장 가까운 천적을 콩)
     ///  1단계 (알 지키기): 게가 바다에서 기어 올라오고 갈매기가 날아와 알을 노림.
-    ///     · 게 = 뜰채로 떠서 바다(섬 밖)로 옮기면 쫓아냄
-    ///     · 갈매기 = 뜰채를 휘둘러 닿게 하면 놀라서 날아감 (잡을 수는 없음)
+    ///     · 게·갈매기를 뿅망치로 맞히면 놀라서 바다로 도망감 → 퇴치
     ///  2단계 (부화): 남은 시간이 얼마 안 남으면 알이 깨고 아기 거북이 바다로 기어감.
-    ///     · 천적은 이제 아기 거북을 노림. 아기 거북을 떠서 바다에 넣어 줘도 됨
+    ///     · 천적은 이제 아기 거북을 노림. 아기 거북을 살짝 콩 하면 깜짝 놀라 바다로 빨리 기어감 → 구출
     ///  결과: 바다에 무사히 들어간 아기 거북 수 (별 3개까지)
     /// </summary>
     [DisallowMultipleComponent]
@@ -25,7 +26,15 @@ namespace FishPond
             public bool leaving;
             public float t, phase, dir;
             public SpriteRenderer shadow;
+            public int helper = -1;     // 아기 거북: 마지막으로 콩 해 준 플레이어
+            public float boostT;        // 아기 거북: 깜짝 놀라 빨리 기어가는 남은 시간
         }
+
+        class Swing { public ToyHammer hammer; public int player; }
+        readonly List<Swing> swings = new List<Swing>();
+        readonly HashSet<int> downPointers = new HashSet<int>(), nowPointers = new HashSet<int>();
+        readonly List<InputBridge.Pointer> ptrs = new List<InputBridge.Pointer>();
+        readonly bool[] sensorDown = new bool[4];
 
         const int MaxCrabs = 6;
 
@@ -46,7 +55,11 @@ namespace FishPond
         protected override string SettingsKey { get { return "TurtleNest.Settings.v1"; } }
         public override string GameTitle { get { return "거북이 알 지키기"; } }
         protected override string MusicKey { get { return "TurtleNest"; } }
-        protected override string ButtonHint { get { return "뜰채에 게나 갈매기가 오면 잡기 버튼!"; } }
+        protected override string ButtonHint { get { return "게와 갈매기를 뿅망치로 콩!"; } }
+        protected override bool UsesNets { get { return false; } }
+
+        /// <summary>뿅망치 머리 크기 (런처의 「뜰채 크기」 설정을 그대로 씀)</summary>
+        float HR { get { return circleR * 0.07f * Mathf.Clamp(LauncherSession.Settings.netScale, 0.5f, 2f); } }
 
         float HatchAt { get { return Mathf.Min(35f, settings.durationSec * 0.4f); } }
 
@@ -122,16 +135,19 @@ namespace FishPond
             return null;
         }
 
-        void ShooGull(Creature c, Agent a, int i)
+        void ShooGull(Creature c, Agent a, int i) { ShooGull(c, a, i, nets[i].pos, true); }
+
+        void ShooGull(Creature c, Agent a, int i, Vector2 from, bool pop)
         {
-            var n = nets[i];
             a.leaving = true;
             a.target = null;
-            c.heading = Mathf.Atan2(c.pos.y - n.pos.y, c.pos.x - n.pos.x);
+            var away = c.pos - from;
+            if (away.sqrMagnitude < 1e-6f) away = c.pos;
+            c.heading = Mathf.Atan2(away.y, away.x);
             if (IsPlaying)
             {
                 shooed[i]++;
-                NetPop(i, "훠이!", new Color(0.85f, 0.95f, 1f));
+                if (pop) NetPop(i, "훠이!", new Color(0.85f, 0.95f, 1f));
                 sfx.Play("shoo");
             }
         }
@@ -316,10 +332,10 @@ namespace FishPond
             foreach (var t in statusTexts) t.Backdrop(new Vector2(fs * 6.5f, fs * 1.0f), new Color(0.01f, 0.06f, 0.1f, 0.6f));
             for (int i = 0; i < 4; i++)
             {
-                // 개수는 내 앞 「잡기!」 버튼 안쪽 아래에
-                badges[i].SetHeight(C * 0.026f);
-                badges[i].Place(Dir(PlayerDeg[i]) * C * 0.84f - Up(PlayerTextRot(i)) * C * 0.04f, PlayerTextRot(i), -3f);
-                badges[i].Backdrop(new Vector2(C * 0.16f, C * 0.08f), new Color(0.01f, 0.06f, 0.1f, 0f));
+                // 개수는 내 앞 바다 위에
+                badges[i].SetHeight(C * 0.03f);
+                badges[i].Place(Dir(PlayerDeg[i]) * C * 0.84f, PlayerTextRot(i), -3f);
+                badges[i].Backdrop(new Vector2(C * 0.17f, C * 0.09f), new Color(0.01f, 0.06f, 0.1f, 0.55f));
             }
         }
 
@@ -442,6 +458,7 @@ namespace FishPond
             hatchQueue.Clear();
             ClearCreatures();
             for (int i = 0; i < 4; i++) { shooed[i] = 0; carried[i] = 0; }
+            ClearSwings();
             saved = eatenEggs = eatenBabies = 0;
             hatchPhase = false;
             crabT = 3f; gullT = 8f; fishT = 0f;
@@ -547,7 +564,7 @@ namespace FishPond
                 if (a.target != null && IsPlaying && dist < R * 0.06f) Eat(c, a, a.target);
 
                 // 뜰채를 휘두르면 놀라서 날아감 (버튼 방식은 버튼을 눌러야 쫓음)
-                for (int i = 0; i < 4 && !ButtonMode; i++)
+                for (int i = 0; i < 4 && !ButtonMode && UsesNets; i++)
                 {
                     var n = nets[i];
                     if (n.stunT > 0f || n.speed < 0.3f * R) continue;
@@ -574,16 +591,18 @@ namespace FishPond
             // 아기 거북: 바다 쪽으로 엉금엉금 (멈칫멈칫)
             a.t -= dt;
             if (a.t <= -0.3f) a.t = Random.Range(0.6f, 1.2f);
-            bool moving = a.t > 0f;
+            a.boostT = Mathf.Max(0f, a.boostT - dt);
+            bool boost = a.boostT > 0f;
+            bool moving = a.t > 0f || boost;
             float wiggle = Mathf.Sin(clock * 5f + a.phase) * 0.25f;
             c.heading = Mathf.LerpAngle(c.heading * Mathf.Rad2Deg, (a.dir + wiggle) * Mathf.Rad2Deg, 1f - Mathf.Exp(-dt * 3f)) * Mathf.Deg2Rad;
             if (moving)
             {
-                float spd = babyDef.speed * R * (c.hold > 0f ? 0.3f : 1f);
+                float spd = babyDef.speed * R * (c.hold > 0f ? 0.3f : 1f) * (boost ? 3f : 1f);
                 c.pos += new Vector2(Mathf.Cos(c.heading), Mathf.Sin(c.heading)) * spd * dt;
             }
             c.Anim = moving ? 1f : 0.2f;
-            if (c.pos.magnitude >= islandR * 1.03f) ReachSea(c, -1);
+            if (c.pos.magnitude >= islandR * 1.03f) ReachSea(c, a.helper);
         }
 
         void Eat(Creature predator, Agent a, Creature prey)
@@ -610,6 +629,139 @@ namespace FishPond
             fx.Ripple(c.pos, NETR * 1.3f, new Color(0.55f, 1f, 0.8f));
             fx.Pop(c.pos, "바다로!", new Color(0.6f, 1f, 0.8f), 0f, NETR * 0.4f);
             sfx.Play("deposit");
+        }
+
+        // ================================================================ 뿅망치
+        protected override void UpdateCustomInput(float dt)
+        {
+            // 마우스·터치: 새로 누른 자리마다 한 번씩 콩
+            InputBridge.GetPointers(ptrs);
+            nowPointers.Clear();
+            foreach (var p in ptrs)
+            {
+                nowPointers.Add(p.id);
+                if (downPointers.Contains(p.id)) continue;
+                downPointers.Add(p.id);
+                if (PointerOverPanel(p.screen)) continue;
+                Strike(ScreenToStage(p.screen));
+            }
+            downPointers.RemoveWhere(id => !nowPointers.Contains(id));
+
+            // 센서: 점(손·발)이 새로 나타나면 그 자리를 콩
+            for (int j = 0; j < 4; j++)
+            {
+                Vector2 sp;
+                bool on = SensorPoint(j, out sp);
+                if (on && !sensorDown[j]) Strike(sp);
+                sensorDown[j] = on;
+            }
+
+            // 숫자 키 1~4: 그 자리에서 가장 가까운 천적을 콩 (없으면 내 앞 섬 가장자리)
+            for (int i = 0; i < 4; i++)
+                foreach (var k in PressKeys[i])
+                    if (InputBridge.Down(k)) { Strike(KeyTarget(i), i); break; }
+
+            // 망치 움직임 + 내려친 순간 판정
+            for (int s = swings.Count - 1; s >= 0; s--)
+            {
+                var w = swings[s];
+                w.hammer.Update(dt);
+                if (w.hammer.JustHit) Impact(w.hammer.At, w.player);
+                if (w.hammer.Done) { w.hammer.Destroy(); swings.RemoveAt(s); }
+            }
+        }
+
+        Vector2 KeyTarget(int i)
+        {
+            var me = Dir(PlayerDeg[i]) * circleR * 0.8f;
+            Creature best = null;
+            float bd = float.MaxValue;
+            foreach (var kv in agents)
+            {
+                var a = kv.Value;
+                if (a.leaving || kv.Key.fadingOut || (a.kind != Kind.Crab && a.kind != Kind.Gull)) continue;
+                float d = (kv.Key.pos - me).sqrMagnitude;
+                if (d < bd) { bd = d; best = kv.Key; }
+            }
+            return best != null ? best.pos : Dir(PlayerDeg[i]) * islandR * 0.85f;
+        }
+
+        void Strike(Vector2 pos) { Strike(pos, NearestPlayer(pos)); }
+
+        void Strike(Vector2 pos, int player)
+        {
+            if (swings.Count >= 12) return;
+            // 손잡이는 친 사람 쪽으로 (가운데를 칠 때도 그 사람 쪽)
+            var toPlayer = Dir(PlayerDeg[player]) * circleR - pos;
+            var h = new ToyHammer(stage, pos, toPlayer, HR);
+            swings.Add(new Swing { hammer = h, player = player });
+        }
+
+        void Impact(Vector2 at, int player)
+        {
+            float rot = PlayerTextRot(player);
+            int hits = 0;
+            bool baby = false;
+            if (IsPlaying)
+            {
+                var hitList = new List<KeyValuePair<Creature, Agent>>();
+                foreach (var kv in agents)
+                {
+                    var c = kv.Key; var a = kv.Value;
+                    if (c.fadingOut || a.kind == Kind.Egg) continue;
+                    var def = a.kind == Kind.Crab ? crabDef : a.kind == Kind.Gull ? gullDef : babyDef;
+                    float reach = HR * 1.1f + (def != null ? R * def.length * 0.3f : 0f);
+                    if (Vector2.Distance(c.pos, at) < reach) hitList.Add(kv);
+                }
+                foreach (var kv in hitList)
+                {
+                    var c = kv.Key; var a = kv.Value;
+                    switch (a.kind)
+                    {
+                        case Kind.Crab:
+                            if (a.leaving) break;
+                            a.leaving = true;
+                            a.target = null;
+                            shooed[player]++;
+                            hits++;
+                            break;
+                        case Kind.Gull:
+                            if (a.leaving) break;
+                            ShooGull(c, a, player, at, false);
+                            hits++;
+                            break;
+                        case Kind.Baby:
+                            a.boostT = 1.2f;
+                            a.helper = player;
+                            a.t = 1f;
+                            baby = true;
+                            break;
+                    }
+                }
+            }
+            sfx.Play("bonk");
+            if (hits > 0)
+            {
+                fx.Ripple(at, HR * 2.2f, new Color(1f, 0.95f, 0.6f));
+                fx.Pop(at + Up(rot) * HR * 0.9f, "콩!", new Color(1f, 0.92f, 0.45f), rot, HR * 0.75f);
+                if (hits > 1) fx.Pop(at - Up(rot) * HR * 0.9f, hits + "마리!", new Color(1f, 0.95f, 0.7f), rot, HR * 0.5f);
+            }
+            else if (baby)
+            {
+                fx.Ripple(at, HR * 1.6f, new Color(0.6f, 1f, 0.8f));
+                fx.Pop(at + Up(rot) * HR * 0.9f, "어서 바다로!", new Color(0.6f, 1f, 0.8f), rot, HR * 0.45f);
+            }
+            else
+            {
+                fx.Ripple(at, HR * 1.2f, new Color(1f, 1f, 1f, 0.6f));
+                fx.Pop(at + Up(rot) * HR * 0.9f, "뿅!", new Color(1f, 0.8f, 0.85f), rot, HR * 0.45f);
+            }
+        }
+
+        void ClearSwings()
+        {
+            foreach (var w in swings) w.hammer.Destroy();
+            swings.Clear();
         }
 
         // ================================================================ 진행
@@ -758,6 +910,7 @@ namespace FishPond
         protected override void OnDestroy()
         {
             base.OnDestroy();
+            ClearSwings();
             foreach (var kv in agents) if (kv.Value.shadow != null) Destroy(kv.Value.shadow.gameObject);
         }
     }
