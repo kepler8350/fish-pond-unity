@@ -90,7 +90,6 @@ namespace FishPond
         readonly Vector2[] patrolTarget = new Vector2[4];
         readonly float[] pressCool = new float[4];
         readonly bool[] sensorInButton = new bool[4];
-        readonly HashSet<int> pressPointers = new HashSet<int>();
         protected static readonly KeyCode[][] PressKeys =
         {
             new[] { KeyCode.Alpha1, KeyCode.Keypad1 }, new[] { KeyCode.Alpha2, KeyCode.Keypad2 },
@@ -130,6 +129,14 @@ namespace FishPond
         protected virtual bool UsesNets { get { return true; } }
         /// <summary>뜰채를 안 쓰는 게임의 입력 (매 프레임, 일시정지 중 제외)</summary>
         protected virtual void UpdateCustomInput(float dt) { }
+        /// <summary>내 앞에 둥근 「잡기!」 버튼을 둘까 (통이 있는 게임은 통이 버튼)</summary>
+        protected virtual bool HasPressButtons { get { return UsesNets; } }
+        /// <summary>둥근 버튼에 쓰는 글자</summary>
+        protected virtual string ButtonWord { get { return "잡기!"; } }
+        /// <summary>뜰채를 안 쓰는 게임: 지금 버튼을 누를 만한가 (버튼이 반짝임)</summary>
+        protected virtual bool CustomButtonReady(int i) { return false; }
+        /// <summary>버튼을 눌렀을 때 반짝 (뜰채 안 쓰는 게임에서 직접 부름)</summary>
+        protected void FlashPressButton(int i) { FlashButton(i); }
 
         /// <summary>센서가 찾은 점 j (0~3)를 스테이지 좌표로</summary>
         protected bool SensorPoint(int j, out Vector2 stagePos)
@@ -255,10 +262,10 @@ namespace FishPond
 
             CreateGameObjects();
             Vector2 bp; float br;
-            if (UsesNets && !BucketSlot(0, out bp, out br))
+            if (HasPressButtons && !BucketSlot(0, out bp, out br))
             {
                 pressButtons = new PressButton[4];
-                for (int i = 0; i < 4; i++) pressButtons[i] = new PressButton(i, PlayerColors[i], stage);
+                for (int i = 0; i < 4; i++) { pressButtons[i] = new PressButton(i, PlayerColors[i], stage); pressButtons[i].Word = ButtonWord; }
             }
             Relayout();
             ApplyCalibration();
@@ -751,28 +758,52 @@ namespace FishPond
         // ---------------------------------------------------------------- 버튼 방식: 입력 · 저절로 다니는 뜰채 · 잡기
         void UpdateButtonInput(float dt)
         {
+            for (int i = 0; i < 4; i++) pressCool[i] = Mathf.Max(0f, pressCool[i] - dt);
+            PollButtons(Press);
+            for (int i = 0; i < 4; i++) AutoMoveNet(i, dt);
+        }
+
+        /// <summary>버튼을 누르는 것으로 치는 범위 (버튼 반지름의 배수, 둥근 빛 테두리까지)</summary>
+        protected const float ButtonTouchScale = 1.45f;
+        readonly Dictionary<int, int> pointerButton = new Dictionary<int, int>();
+
+        int ButtonUnder(Vector2 stagePos)
+        {
+            int best = -1;
+            float bd = float.MaxValue;
             for (int i = 0; i < 4; i++)
             {
-                pressCool[i] = Mathf.Max(0f, pressCool[i] - dt);
-                foreach (var k in PressKeys[i]) if (InputBridge.Down(k)) { Press(i); break; }
+                Vector2 bp; float br;
+                if (!ButtonAt(i, out bp, out br)) continue;
+                float d = Vector2.Distance(stagePos, bp);
+                if (d < br * ButtonTouchScale && d < bd) { bd = d; best = i; }
             }
+            return best;
+        }
 
-            // 마우스·터치: 새로 누른 손가락이 버튼 위면 누름
+        /// <summary>
+        /// 내 앞 둥근 버튼 4개 입력: 숫자 키 1~4, 마우스·터치(여러 손가락 동시에), 센서.
+        /// 손가락·점이 버튼 안에 새로 들어온 순간 한 번 누름 (밖에서 누르고 미끄러져 들어와도 됨).
+        /// </summary>
+        protected void PollButtons(System.Action<int> onPress)
+        {
+            for (int i = 0; i < 4; i++)
+                foreach (var k in PressKeys[i]) if (InputBridge.Down(k)) { onPress(i); break; }
+
             InputBridge.GetPointers(pointers);
             seenPointers.Clear();
             foreach (var p in pointers)
             {
                 seenPointers.Add(p.id);
-                if (pressPointers.Contains(p.id) || PointerOverPanel(p.screen)) { pressPointers.Add(p.id); continue; }
-                pressPointers.Add(p.id);
-                var sp = ScreenToStage(p.screen);
-                for (int i = 0; i < 4; i++)
-                {
-                    Vector2 bp; float br;
-                    if (ButtonAt(i, out bp, out br) && Vector2.Distance(sp, bp) < br * 1.15f) { Press(i); break; }
-                }
+                int b = PointerOverPanel(p.screen) ? -1 : ButtonUnder(ScreenToStage(p.screen));
+                int prev;
+                if (!pointerButton.TryGetValue(p.id, out prev)) prev = -1;
+                pointerButton[p.id] = b;
+                if (b >= 0 && b != prev) onPress(b);
             }
-            pressPointers.RemoveWhere(id => !seenPointers.Contains(id));
+            releaseList.Clear();
+            foreach (var id in pointerButton.Keys) if (!seenPointers.Contains(id)) releaseList.Add(id);
+            foreach (var id in releaseList) pointerButton.Remove(id);
 
             // 센서: 찾은 점(손·발)이 버튼 안에 새로 들어오면 누름
             for (int i = 0; i < 4; i++)
@@ -783,13 +814,11 @@ namespace FishPond
                     for (int j = 0; j < 4 && !inside; j++)
                     {
                         Vector2 vp;
-                        if (tracker.TryGet(j, 0.3, out vp) && Vector2.Distance(ViewportToStage(vp), bp) < br * 1.15f) inside = true;
+                        if (tracker.TryGet(j, 0.3, out vp) && Vector2.Distance(ViewportToStage(vp), bp) < br * ButtonTouchScale) inside = true;
                     }
-                if (inside && !sensorInButton[i]) Press(i);
+                if (inside && !sensorInButton[i]) onPress(i);
                 sensorInButton[i] = inside;
             }
-
-            for (int i = 0; i < 4; i++) AutoMoveNet(i, dt);
         }
 
         void AutoMoveNet(int i, float dt)
@@ -849,7 +878,11 @@ namespace FishPond
 
         void UpdateButtonHighlights(float dt)
         {
-            if (!UsesNets) return;
+            if (!UsesNets)
+            {
+                for (int i = 0; i < 4; i++) ShowButton(i, IsPlaying && CustomButtonReady(i), dt);
+                return;
+            }
             for (int i = 0; i < 4; i++)
             {
                 var n = nets[i];

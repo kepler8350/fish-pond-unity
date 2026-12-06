@@ -257,5 +257,7 @@ namespace FishPond
         }
 
         public void Flash() { flash = 1f; }
+
+        public string Word { set { word.Text = value; } }
     }
 }

@@ -6,8 +6,10 @@ namespace FishPond
     /// <summary>
     /// 게임 4 · 거북이 알 지키기 — 4명이 함께 하는 협동 방어 게임.
     /// 원 가운데 모래섬, 섬 한가운데 둥지에 거북이 알. 둘레는 바다.
-    ///  뜰채 대신 뿅망치: 화면(바닥)을 누르면 그 자리를 뿅망치가 「콩!」 내려침.
-    ///  (마우스·터치·센서 모두 같음. 숫자 키 1~4 = 그 자리에서 가장 가까운 천적을 콩)
+    ///  뜰채 대신 뿅망치. 모래섬은 플레이어 색깔로 4구역.
+    ///   · 버튼 방식(기본): 내 색 구역에 게·갈매기가 들어오면 내 앞 둥근 「콩!」 버튼(또는 숫자 키 1~4)을
+    ///     누르면 뿅망치가 그 녀석을 내려침. 구역이 비었는데 누르면 헛방(잠깐 쉼).
+    ///   · 직접 방식: 바닥 아무 데나 누르면 그 자리를 내려침.
     ///  1단계 (알 지키기): 게가 바다에서 기어 올라오고 갈매기가 날아와 알을 노림.
     ///     · 게·갈매기를 뿅망치로 맞히면 놀라서 바다로 도망감 → 퇴치
     ///  2단계 (부화): 남은 시간이 얼마 안 남으면 알이 깨고 아기 거북이 바다로 기어감.
@@ -55,8 +57,64 @@ namespace FishPond
         protected override string SettingsKey { get { return "TurtleNest.Settings.v1"; } }
         public override string GameTitle { get { return "거북이 알 지키기"; } }
         protected override string MusicKey { get { return "TurtleNest"; } }
-        protected override string ButtonHint { get { return "게와 갈매기를 뿅망치로 콩!"; } }
+        protected override string ButtonHint { get { return ButtonMode ? "내 색 모래에 게·갈매기가 오면 콩!" : "게와 갈매기를 뿅망치로 콩!"; } }
         protected override bool UsesNets { get { return false; } }
+        protected override bool HasPressButtons { get { return ButtonMode; } }
+        protected override string ButtonWord { get { return "콩!"; } }
+        readonly float[] hammerCool = new float[4];
+
+        /// <summary>섬 위 i번 플레이어 색 구역 안인가 (내 자리 방향 ±45°)</summary>
+        bool InZone(Vector2 p, int i)
+        {
+            if (p.magnitude > islandR * 1.03f) return false;
+            float a = Mathf.Atan2(p.y, p.x) * Mathf.Rad2Deg;
+            return Mathf.Abs(Mathf.DeltaAngle(a, PlayerDeg[i])) <= 45f;
+        }
+
+        /// <summary>구역 안의 천적 (둥지에 가장 가까운 녀석부터)</summary>
+        Creature ThreatInZone(int i)
+        {
+            Creature best = null;
+            float bd = float.MaxValue;
+            foreach (var kv in agents)
+            {
+                var a = kv.Value;
+                if (a.leaving || kv.Key.fadingOut || (a.kind != Kind.Crab && a.kind != Kind.Gull)) continue;
+                if (!InZone(kv.Key.pos, i)) continue;
+                float d = kv.Key.pos.sqrMagnitude;
+                if (d < bd) { bd = d; best = kv.Key; }
+            }
+            return best;
+        }
+
+        Creature BabyInZone(int i)
+        {
+            foreach (var b in babies)
+                if (!b.fadingOut && InZone(b.pos, i) && agents.ContainsKey(b) && agents[b].boostT <= 0f) return b;
+            return null;
+        }
+
+        protected override bool CustomButtonReady(int i) { return hammerCool[i] <= 0f && ThreatInZone(i) != null; }
+
+        void ZoneStrike(int i)
+        {
+            if (!IsPlaying || hammerCool[i] > 0f) return;
+            FlashPressButton(i);
+            var t = ThreatInZone(i);
+            if (t == null) t = BabyInZone(i);
+            if (t != null)
+            {
+                hammerCool[i] = 0.3f;
+                // 망치가 내려오는 동안 움직일 만큼 살짝 앞을 노림
+                var ahead = new Vector2(Mathf.Cos(t.heading), Mathf.Sin(t.heading));
+                Strike(t.pos + ahead * HR * 0.25f, i);
+            }
+            else
+            {
+                hammerCool[i] = 0.8f;   // 빈 구역을 마구 두드리지 않게 잠깐 쉼
+                Strike(Dir(PlayerDeg[i]) * islandR * 0.62f, i);
+            }
+        }
 
         /// <summary>뿅망치 머리 크기 (런처의 「뜰채 크기」 설정을 그대로 씀)</summary>
         float HR { get { return circleR * 0.07f * Mathf.Clamp(LauncherSession.Settings.netScale, 0.5f, 2f); } }
@@ -221,6 +279,7 @@ namespace FishPond
             float C = circleR;
             AddWater(Art.Water, C, 1);
             AddIsland();
+            AddZones();
 
             // 바깥 고리: 산호초 (플레이어 자리·글자 자리는 비움)
             BuildReef(rnd, (rMin, rMax) =>
@@ -297,6 +356,63 @@ namespace FishPond
 
         Dictionary<Material, Material> sandMats;
 
+        /// <summary>모래섬을 플레이어 색깔 4구역으로: 옅은 색 부채꼴 + 바깥 테두리 띠 + 경계 점선</summary>
+        void AddZones()
+        {
+            var sh = Shader.Find("Sprites/Default");
+            if (sh == null) return;
+            var mat = new Material(sh) { name = "TurtleZones" };
+            var verts = new List<Vector3>();
+            var cols = new List<Color>();
+            var tris = new List<int>();
+            float rIn = nestR * 1.45f, rOut = islandR * 0.985f, rBand = islandR * 0.9f;
+            for (int i = 0; i < 4; i++)
+            {
+                var pc = PlayerColors[i];
+                float a0 = PlayerDeg[i] - 44f, a1 = PlayerDeg[i] + 44f;
+                Fan(verts, cols, tris, a0, a1, rIn, rBand, new Color(pc.r, pc.g, pc.b, 0.05f), new Color(pc.r, pc.g, pc.b, 0.24f));
+                Fan(verts, cols, tris, a0, a1, rBand, rOut, new Color(pc.r, pc.g, pc.b, 0.6f), new Color(pc.r, pc.g, pc.b, 0.6f));
+            }
+            var mesh = new Mesh { name = "TurtleZones" };
+            mesh.SetVertices(verts);
+            mesh.SetColors(cols);
+            mesh.SetTriangles(tris, 0);
+            var go = new GameObject("PlayerZones");
+            go.transform.SetParent(env, false);
+            go.transform.localPosition = new Vector3(0f, 0f, 0.5f);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.sortingOrder = 3;
+            // 구역 경계: 흰 점선
+            foreach (var d in PlayerDeg)
+            {
+                float deg = d + 45f;
+                for (float r = rIn; r < rOut; r += islandR * 0.07f)
+                    Spr(env, "zoneDash", Art.Circle, new Color(1f, 1f, 1f, 0.55f), 4, Dir(deg) * r,
+                        Vector2.one * islandR * 0.022f, 0f, 0.45f);
+            }
+        }
+
+        static void Fan(List<Vector3> v, List<Color> c, List<int> t, float a0, float a1, float r0, float r1, Color in0, Color in1)
+        {
+            int steps = 24;
+            int b = v.Count;
+            for (int k = 0; k <= steps; k++)
+            {
+                float a = Mathf.Lerp(a0, a1, k / (float)steps) * Mathf.Deg2Rad;
+                var d = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                v.Add(d * r0); c.Add(in0);
+                v.Add(d * r1); c.Add(in1);
+            }
+            for (int k = 0; k < steps; k++)
+            {
+                int i0 = b + k * 2;
+                t.Add(i0); t.Add(i0 + 2); t.Add(i0 + 1);
+                t.Add(i0 + 1); t.Add(i0 + 2); t.Add(i0 + 3);
+            }
+        }
+
         static Texture MainTexture(Material m)
         {
             foreach (var name in m.GetTexturePropertyNames())
@@ -332,10 +448,20 @@ namespace FishPond
             foreach (var t in statusTexts) t.Backdrop(new Vector2(fs * 6.5f, fs * 1.0f), new Color(0.01f, 0.06f, 0.1f, 0.6f));
             for (int i = 0; i < 4; i++)
             {
-                // 개수는 내 앞 바다 위에
-                badges[i].SetHeight(C * 0.03f);
-                badges[i].Place(Dir(PlayerDeg[i]) * C * 0.84f, PlayerTextRot(i), -3f);
-                badges[i].Backdrop(new Vector2(C * 0.17f, C * 0.09f), new Color(0.01f, 0.06f, 0.1f, 0.55f));
+                if (pressButtons != null)
+                {
+                    // 개수는 내 앞 「콩!」 버튼 안쪽 아래에
+                    badges[i].SetHeight(C * 0.026f);
+                    badges[i].Place(Dir(PlayerDeg[i]) * C * 0.84f - Up(PlayerTextRot(i)) * C * 0.04f, PlayerTextRot(i), -3f);
+                    badges[i].Backdrop(new Vector2(C * 0.16f, C * 0.08f), new Color(0.01f, 0.06f, 0.1f, 0f));
+                }
+                else
+                {
+                    // 개수는 내 앞 바다 위에
+                    badges[i].SetHeight(C * 0.03f);
+                    badges[i].Place(Dir(PlayerDeg[i]) * C * 0.84f, PlayerTextRot(i), -3f);
+                    badges[i].Backdrop(new Vector2(C * 0.17f, C * 0.09f), new Color(0.01f, 0.06f, 0.1f, 0.55f));
+                }
             }
         }
 
@@ -634,6 +760,14 @@ namespace FishPond
         // ================================================================ 뿅망치
         protected override void UpdateCustomInput(float dt)
         {
+            for (int i = 0; i < 4; i++) hammerCool[i] = Mathf.Max(0f, hammerCool[i] - dt);
+            if (ButtonMode) PollButtons(ZoneStrike);
+            else FreeInput();
+            UpdateSwings(dt);
+        }
+
+        void FreeInput()
+        {
             // 마우스·터치: 새로 누른 자리마다 한 번씩 콩
             InputBridge.GetPointers(ptrs);
             nowPointers.Clear();
@@ -660,7 +794,10 @@ namespace FishPond
             for (int i = 0; i < 4; i++)
                 foreach (var k in PressKeys[i])
                     if (InputBridge.Down(k)) { Strike(KeyTarget(i), i); break; }
+        }
 
+        void UpdateSwings(float dt)
+        {
             // 망치 움직임 + 내려친 순간 판정
             for (int s = swings.Count - 1; s >= 0; s--)
             {
