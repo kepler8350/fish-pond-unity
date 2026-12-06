@@ -317,6 +317,10 @@ class Camera:
             sys.exit("pyrealsense2 가 없습니다. setup_realsense.bat 를 먼저 실행하세요.")
         self.rs = rs
         ctx = rs.context()
+        for _ in range(8):   # 방금 다른 프로그램이 놓은 카메라가 다시 보일 때까지 잠깐 기다림
+            if len(ctx.query_devices()) > 0:
+                break
+            time.sleep(1.0)
         if len(ctx.query_devices()) == 0:
             sys.exit("RealSense 카메라를 찾지 못했습니다. USB 3 포트에 꽂혀 있는지 확인하세요.")
         dev = ctx.query_devices()[0]
@@ -437,6 +441,10 @@ def calibrate(args):
 
     cv2.namedWindow("calibrate")
     cv2.setMouseCallback("calibrate", on_mouse)
+    try:
+        cv2.setWindowProperty("calibrate", cv2.WND_PROP_TOPMOST, 1)   # 전체 화면 게임 위에 보이게
+    except Exception:  # noqa: BLE001
+        pass
     if buttons:
         print("게임(조작: 버튼)을 띄워 두고, 카메라 화면에서 둥근 버튼(통) 가운데를 1→2→3→4 순서로 클릭하세요.")
         print("  " + " → ".join(BTN_KO) + "   (오른쪽 클릭: 되돌리기, q: 취소)")
@@ -538,6 +546,10 @@ def args_val(args, key):
 
 # ---------------------------------------------------------------------------- 실행
 def run(args):
+    with_pid_file(_run, args)
+
+
+def with_pid_file(fn, args):
     # 런처가 끌 수 있게 내 프로세스 번호를 남김
     pid_file = os.path.join(HERE, "touch.pid")
     try:
@@ -546,7 +558,7 @@ def run(args):
     except OSError:
         pid_file = None
     try:
-        _run(args)
+        fn(args)
     finally:
         if pid_file and os.path.exists(pid_file):
             try:
@@ -579,7 +591,7 @@ def _run(args):
     zone_scale_now = 1.0
     buttons = args.mode == "buttons"
     area_key = "zone_area" if buttons else "min_area"
-    if args.show:
+    def open_window():
         cv2.namedWindow("touch")
         cv2.createTrackbar("min h mm", "touch", int(s["min_h"]), 100, lambda v: None)
         cv2.createTrackbar("max h mm", "touch", int(s["max_h"]), 400, lambda v: None)
@@ -587,6 +599,42 @@ def _run(args):
         cv2.createTrackbar("noise x10", "touch", int(round(s["noise_k"] * 10)), 100, lambda v: None)
         if buttons:
             cv2.createTrackbar("zone size %", "touch", int(round(s["zone_scale"] * 100)), 200, lambda v: None)
+        try:
+            cv2.setWindowProperty("touch", cv2.WND_PROP_TOPMOST, 1)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def close_window():
+        try:
+            cv2.destroyWindow("touch")
+            cv2.waitKey(1)
+        except cv2.error:
+            pass
+
+    show = bool(args.show)
+    if show:
+        open_window()
+
+    # 런처가 보내는 명령 (127.0.0.1:7778): "show 1" / "show 0" 카메라 창 보이기·숨기기, "rebg" 빈 바닥 다시 기억, "quit" 끝
+    cmd = None
+    try:
+        cmd = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        cmd.bind(("127.0.0.1", args.cmd_port))
+        cmd.setblocking(False)
+    except OSError as e:
+        print("[알림] 명령 포트 %d 를 열지 못했습니다: %s" % (args.cmd_port, e))
+        cmd = None
+
+    def relearn():
+        det.begin_background()
+        tracker.tracks.clear()
+        if zones is not None:
+            for i in range(4):
+                if zones.on[i]:
+                    sock.sendto(("B%d 0\n" % (i + 1)).encode("utf-8"), target)
+            zones.on = [False] * 4
+        print("빈 바닥 다시 기억 중… 비켜 주세요.")
+        return args.bg_frames
     print("방식:", "4개 둥근 버튼 자리만" if buttons else "원 안 어디든 (최대 %d곳)" % args.max_points)
     print("전송 → %s:%d   (b: 빈 바닥 다시 기억, s: 설정 저장, q: 종료)" % target)
     print("빈 바닥 기억 중… 바닥 위(화면 안)에서 비켜 주세요.")
@@ -596,6 +644,26 @@ def _run(args):
             if depth is None:
                 continue
             now = time.time()
+            # 런처 명령
+            quit_now = False
+            while cmd is not None:
+                try:
+                    msg = cmd.recv(256).decode("utf-8", "replace").strip().lower()
+                except (BlockingIOError, OSError):
+                    break
+                if msg == "show 1" and not show:
+                    show = True
+                    open_window()
+                elif msg == "show 0" and show:
+                    show = False
+                    close_window()
+                elif msg == "rebg" and det is not None:
+                    bg_frames = relearn()
+                elif msg == "quit":
+                    quit_now = True
+            if quit_now:
+                print("런처가 끄라고 해서 끝냅니다.")
+                break
             if args.parent_pid and now - last_parent_check > 1.0:
                 last_parent_check = now
                 if not parent_alive(args.parent_pid):
@@ -614,14 +682,20 @@ def _run(args):
                     Hinv = np.linalg.inv(H)
                     poly = cv2.perspectiveTransform(np.array([circle_viewports(aspect)], dtype=np.float64), Hinv)[0]
                     det.set_roi_polygon(poly)
-            if args.show:
+            if show:
                 try:
                     closed = cv2.getWindowProperty("touch", cv2.WND_PROP_VISIBLE) < 1
                 except cv2.error:
                     closed = True
                 if closed:
-                    print("창을 닫아서 끝냅니다.")
-                    break
+                    if args.parent_pid:
+                        # 런처가 켠 경우: 창만 숨기고 터치 인식은 계속
+                        show = False
+                        print("카메라 창을 숨겼습니다 (터치 인식은 계속).")
+                    else:
+                        print("창을 닫아서 끝냅니다.")
+                        break
+            if show:
                 s["min_h"] = max(1, cv2.getTrackbarPos("min h mm", "touch"))
                 s["max_h"] = max(s["min_h"] + 5, cv2.getTrackbarPos("max h mm", "touch"))
                 s[area_key] = max(5, cv2.getTrackbarPos("min area", "touch"))
@@ -688,7 +762,7 @@ def _run(args):
                 last_send = now
             frames += 1
 
-            if args.show:
+            if show:
                 if hmap is None:
                     view = cv2.cvtColor(cv2.equalizeHist(ir), cv2.COLOR_GRAY2BGR)
                     cv2.putText(view, "learning empty floor...", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 220, 255), 2)
@@ -747,15 +821,7 @@ def _run(args):
                 if key == ord("q"):
                     break
                 if key == ord("b"):
-                    det.begin_background()
-                    tracker.tracks.clear()
-                    if zones is not None:
-                        for i in range(4):
-                            if zones.on[i]:
-                                sock.sendto(("B%d 0\n" % (i + 1)).encode("utf-8"), target)
-                        zones.on = [False] * 4
-                    bg_frames = args.bg_frames
-                    print("빈 바닥 다시 기억 중… 비켜 주세요.")
+                    bg_frames = relearn()
                 if key == ord("s"):
                     save_settings(args.settings, s)
     except KeyboardInterrupt:
@@ -900,16 +966,20 @@ def _main():
     ap.add_argument("--show", action="store_true", help="카메라 화면과 조절 막대 보기")
     ap.add_argument("--check", action="store_true", help="설치·카메라 점검")
     ap.add_argument("--check-step", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--cmd-port", type=int, default=7778, help="런처 명령을 받을 포트")
+    ap.add_argument("--delay", type=float, default=0.0, help="시작 전에 기다릴 초 (카메라를 막 놓았을 때)")
     ap.add_argument("--parent-pid", type=int, default=0, help="이 프로그램이 꺼지면 같이 끝냄 (런처가 넣어 줌)")
     args = ap.parse_args()
     args.max_points = max(1, min(8, args.max_points))
     args._settings = load_settings(args.settings)
+    if args.delay > 0:
+        time.sleep(args.delay)
     if args.check_step:
         check_step(args.check_step)
     elif args.check:
         check()
     elif args.calibrate or args.calibrate_buttons:
-        calibrate(args)
+        with_pid_file(calibrate, args)
     else:
         run(args)
 

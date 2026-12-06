@@ -12,6 +12,8 @@ namespace FishPond
         Camera cam;
         Music music;
         float bootCountdown = -1f;
+        float sensorMsgT;
+        Texture2D discTex, ringTex;
         readonly List<Transform> bubbles = new List<Transform>();
         readonly List<float> bubbleSpeed = new List<float>();
 
@@ -79,6 +81,14 @@ namespace FishPond
                 bubbles[i].position = p;
             }
             if (InputBridge.Down(KeyCode.F11)) Screen.fullScreen = !Screen.fullScreen;
+            TouchCamera.Poll();
+            if (TouchCamera.CalibrationMessage != null && sensorMsgT <= 0f) sensorMsgT = 4f;
+            if (sensorMsgT > 0f)
+            {
+                sensorMsgT -= dt;
+                if (sensorMsgT <= 0f) TouchCamera.CalibrationMessage = null;
+            }
+            if (TouchCamera.Calibrating && InputBridge.Down(KeyCode.Escape)) TouchCamera.CancelCalibration();
             if (bootCountdown > 0f)
             {
                 bootCountdown -= dt;
@@ -153,21 +163,7 @@ namespace FishPond
             if (Button(new Rect(x0 + pw - 380f, 62f, 380f, 56f), btnMode ? "조작: 버튼으로 잡기" : "조작: 뜰채 직접 움직이기", new Color(0.55f, 0.6f, 0.95f)))
             { d.controlMode = btnMode ? 1 : 0; LauncherSession.Save(); }
             DrawMonitors(x0, 62f);
-            // 터치 카메라 (오른쪽 위, 조작 버튼 아래)
-            {
-                var r = new Rect(x0 + pw - 380f, 122f, 380f, 34f);
-                bool tOn = d.touchCamera;
-                Fill(r, tOn ? new Color(0.2f, 0.5f, 0.35f, 0.95f) : new Color(0.1f, 0.17f, 0.22f, 0.92f));
-                GUI.Label(r, (tOn ? "터치 카메라 자동 켜기: 예" : "터치 카메라 자동 켜기: 아니오"), small);
-                if (GUI.Button(r, GUIContent.none, GUIStyle.none))
-                {
-                    d.touchCamera = !tOn;
-                    LauncherSession.Save();
-                    if (d.touchCamera) TouchCamera.Start(); else TouchCamera.Stop();
-                }
-                var st = new GUIStyle(small) { alignment = TextAnchor.MiddleRight };
-                GUI.Label(new Rect(x0 + pw - 700f, 122f, 310f, 34f), TouchCamera.Status, st);
-            }
+            DrawSensorBar(x0, pw, d);
 
             // 실행 방식
             float y = 160f;
@@ -265,7 +261,16 @@ namespace FishPond
             if (Button(new Rect(x0 + pw - 220f, y, 220f, 90f), "끝내기", new Color(0.85f, 0.45f, 0.4f))) Application.Quit();
 
             GUI.Label(new Rect(x0, H - 80f, pw, 40f),
-                "버튼: 숫자키 1~4 또는 터치   |   게임 중  F10: 이 화면으로    |    Esc: 일시정지    |    F1: 게임 설정    |    F11: 전체 화면", small);
+                "버튼: 숫자키 1~4 · 터치 · 센서   |   게임 중  F10: 이 화면으로    |    Esc: 일시정지    |    F1: 게임 설정    |    F11: 전체 화면", small);
+
+            if (TouchCamera.Calibrating) DrawCalibration(W, H);
+            if (TouchCamera.CalibrationMessage != null)
+            {
+                var r = new Rect(W * 0.5f - 460f, H * 0.5f - 60f, 920f, 120f);
+                Fill(r, new Color(0f, 0.05f, 0.09f, 0.94f));
+                Fill(new Rect(r.x, r.yMax - 8f, r.width, 8f), TouchCamera.CalibrationSucceeded ? new Color(0.35f, 0.9f, 0.5f) : new Color(0.95f, 0.6f, 0.4f));
+                GUI.Label(r, TouchCamera.CalibrationMessage, cardTitle);
+            }
 
             if (bootCountdown > 0f)
             {
@@ -274,6 +279,100 @@ namespace FishPond
                 GUI.Label(new Rect(r.x, r.y + 30f, r.width, 80f), Mathf.CeilToInt(bootCountdown) + "초 뒤 자동 실행을 시작해요", cardTitle);
                 if (Button(new Rect(r.x + 270f, r.y + 120f, 300f, 70f), "취소 (Esc)", new Color(0.85f, 0.45f, 0.4f))) bootCountdown = -1f;
             }
+        }
+
+        // ---------------------------------------------------------------- 센서 (RealSense 바닥 터치)
+        /// <summary>오른쪽 위(조작 버튼 아래): 센서 켜기 · 센서 보정 · 카메라 창 보기 + 상태</summary>
+        void DrawSensorBar(float x0, float pw, LauncherSession.Data d)
+        {
+            float y = 122f, h = 34f, right = x0 + pw;
+            var bOn = new Rect(right - 380f, y, 124f, h);
+            var bCal = new Rect(right - 250f, y, 120f, h);
+            var bWin = new Rect(right - 124f, y, 124f, h);
+            bool running = TouchCamera.Running;
+            if (SmallButton(bOn, d.touchCamera ? "센서 켜짐" : "센서 꺼짐", new Color(0.35f, 0.85f, 0.55f), d.touchCamera))
+            {
+                d.touchCamera = !d.touchCamera;
+                LauncherSession.Save();
+                if (d.touchCamera) TouchCamera.Start(); else TouchCamera.Stop();
+            }
+            if (SmallButton(bCal, "센서 보정", new Color(1f, 0.75f, 0.35f), TouchCamera.Calibrating) && TouchCamera.Available)
+                TouchCamera.StartCalibration();
+            bool win = TouchCamera.ShowWindow;
+            if (SmallButton(bWin, win ? "카메라 창 보임" : "카메라 창 숨김", new Color(0.55f, 0.75f, 1f), win))
+                TouchCamera.SetShowWindow(!win);
+            var st = new GUIStyle(small) { alignment = TextAnchor.MiddleRight };
+            string status = TouchCamera.Status;
+            if (running && !TouchCamera.Calibrated) status = "센서 켜짐 · 보정을 해 주세요";
+            GUI.Label(new Rect(right - 720f, y, 330f, h), status, st);
+        }
+
+        bool SmallButton(Rect r, string text, Color c, bool on)
+        {
+            bool hover = r.Contains(Event.current.mousePosition);
+            Fill(r, on ? new Color(c.r * 0.6f, c.g * 0.6f, c.b * 0.6f, 0.97f) : new Color(0.1f, 0.17f, 0.22f, 0.92f));
+            if (on) Fill(new Rect(r.x, r.yMax - 4f, r.width, 4f), c);
+            if (hover) Fill(r, new Color(1f, 1f, 1f, 0.1f));
+            GUI.Label(r, text, small);
+            return GUI.Button(r, GUIContent.none, GUIStyle.none);
+        }
+
+        static Texture2D MakeCircleTex(bool ring)
+        {
+            const int n = 256;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[n * n];
+            float c = (n - 1) * 0.5f;
+            for (int yy = 0; yy < n; yy++)
+                for (int xx = 0; xx < n; xx++)
+                {
+                    float r = Mathf.Sqrt((xx - c) * (xx - c) + (yy - c) * (yy - c)) / c;   // 0 가운데 ~ 1 가장자리
+                    float a = Mathf.Clamp01((1f - r) * c);                                   // 가장자리 부드럽게
+                    if (ring) a *= Mathf.Clamp01((r - 0.94f) * c);
+                    px[yy * n + xx] = new Color32(255, 255, 255, (byte)(a * 255f));
+                }
+            t.SetPixels32(px);
+            t.Apply();
+            return t;
+        }
+
+        /// <summary>
+        /// 보정 화면: 게임과 같은 자리에 둥근 버튼 4개를 크게 그림 (프로젝터에 비침).
+        /// 운영자는 PC 화면의 카메라 창에서 1→2→3→4 버튼 가운데를 클릭.
+        /// 버튼 자리 = 게임 둥근 화면 반지름의 0.82 (버튼 0.84, 통 0.8 의 가운데)
+        /// </summary>
+        void DrawCalibration(float W, float H)
+        {
+            if (discTex == null) discTex = MakeCircleTex(false);
+            if (ringTex == null) ringTex = MakeCircleTex(true);
+            Fill(new Rect(0f, 0f, W, H), Color.black);
+            float R = Mathf.Min(W, H) * 0.5f * 0.98f;
+            var c = new Vector2(W * 0.5f, H * 0.5f);
+            var old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, 0.5f);
+            GUI.DrawTexture(new Rect(c.x - R, c.y - R, R * 2f, R * 2f), ringTex);
+            float[] deg = { 225f, 315f, 45f, 135f };
+            string[] names = { "1 빨강", "2 노랑", "3 초록", "4 파랑" };
+            for (int i = 0; i < 4; i++)
+            {
+                float a = deg[i] * Mathf.Deg2Rad;
+                var p = c + new Vector2(Mathf.Cos(a), -Mathf.Sin(a)) * R * 0.82f;
+                float br = R * 0.12f;
+                var col = PondGame.PlayerColors[i];
+                GUI.color = col;
+                GUI.DrawTexture(new Rect(p.x - br, p.y - br, br * 2f, br * 2f), discTex);
+                GUI.color = Color.white;
+                GUI.DrawTexture(new Rect(p.x - br * 0.18f, p.y - br * 0.18f, br * 0.36f, br * 0.36f), discTex);
+                GUI.color = old;
+                var lab = new Rect(p.x - 120f, p.y + br + 4f, 240f, 50f);
+                GUI.Label(lab, names[i], cardDesc);
+            }
+            GUI.color = old;
+            GUI.Label(new Rect(c.x - 600f, c.y - 120f, 1200f, 70f), "센서 보정", cardTitle);
+            GUI.Label(new Rect(c.x - 600f, c.y - 50f, 1200f, 100f),
+                "PC 화면의 카메라 창에서 1 → 2 → 3 → 4 버튼 가운데를 클릭하세요\n카메라 창이 안 보이면 작업 표시줄의 파이썬 창을 누르세요", cardDesc);
+            if (Button(new Rect(c.x - 130f, c.y + 70f, 260f, 64f), "취소 (Esc)", new Color(0.85f, 0.45f, 0.4f)))
+                TouchCamera.CancelCalibration();
         }
 
         /// <summary>왼쪽 위: 연결된 모니터 수 + 게임 띄울 모니터 고르기</summary>
