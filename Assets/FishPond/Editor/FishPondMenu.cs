@@ -192,6 +192,7 @@ namespace FishPond.EditorTools
             {
                 PlayerSettings.productName = oldName;
                 PlayerSettings.fullScreenMode = oldMode;
+                AssetDatabase.SaveAssets();   // 빌드 중 저장된 게임 이름이 ProjectSettings에 남지 않게
             }
         }
 
