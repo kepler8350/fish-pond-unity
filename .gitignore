@@ -58,3 +58,5 @@ Thumbs.db
 
 # 파이썬 캐시
 __pycache__/
+tools/tracker/touch_log.txt
+tools/tracker/touch.pid

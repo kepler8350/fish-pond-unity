@@ -28,10 +28,17 @@ import socket
 import sys
 import time
 
-import cv2
-import numpy as np
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+try:
+    import cv2
+    import numpy as np
+except ImportError as _e:
+    _msg = "[문제] OpenCV/NumPy 가 없습니다 → setup_realsense.bat 를 실행하세요. (%s, 파이썬 %s)" % (_e, sys.version.split()[0])
+    print(_msg)
+    with open(os.path.join(HERE, "touch_log.txt"), "w", encoding="utf-8") as _f:
+        _f.write(_msg + "\n")
+    sys.exit(1)
 COLORS = [(90, 107, 255), (63, 210, 255), (151, 220, 61), (255, 169, 90),
           (255, 120, 220), (120, 255, 255), (200, 200, 255), (160, 255, 160)]
 
@@ -480,7 +487,90 @@ def _run(args):
         cv2.destroyAllWindows()
 
 
+class Tee:
+    """화면에 찍는 글을 touch_log.txt 에도 남김 (창이 닫혀도 무슨 일이 있었는지 볼 수 있게)"""
+
+    def __init__(self, stream, f):
+        self.stream, self.f = stream, f
+
+    def write(self, t):
+        try:
+            if self.stream:
+                self.stream.write(t)
+        except Exception:  # noqa: BLE001
+            pass
+        self.f.write(t)
+        self.f.flush()
+
+    def flush(self):
+        try:
+            if self.stream:
+                self.stream.flush()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def check():
+    """설치·카메라 점검 결과를 보여 줌"""
+    print("파이썬:", sys.version.split()[0], sys.executable)
+    print("OpenCV:", cv2.__version__, " NumPy:", np.__version__)
+    try:
+        import pyrealsense2 as rs
+    except ImportError as e:
+        print("[문제] pyrealsense2 가 없습니다 → setup_realsense.bat 를 실행하세요.", e)
+        return
+    print("pyrealsense2:", getattr(rs, "__version__", "?"))
+    devs = rs.context().query_devices()
+    print("찾은 RealSense 카메라:", len(devs))
+    for d in devs:
+        info = lambda k: d.get_info(k) if d.supports(k) else "?"  # noqa: E731
+        print("  -", info(rs.camera_info.name), "| 일련번호", info(rs.camera_info.serial_number),
+              "| 펌웨어", info(rs.camera_info.firmware_version), "| USB", info(rs.camera_info.usb_type_descriptor))
+        for sen in d.query_sensors():
+            names = sorted({"%s %dx%d@%d %s" % (p.stream_name(), p.as_video_stream_profile().width(),
+                                                 p.as_video_stream_profile().height(), p.fps(), p.format())
+                            for p in sen.get_stream_profiles() if p.is_video_stream_profile()})
+            print("    센서:", sen.get_info(rs.camera_info.name), "/ 깊이·적외선 예:",
+                  [n for n in names if ("Depth" in n or "Infrared 1" in n) and ("@30" in n)][:6])
+    if len(devs) == 0:
+        print("[문제] 카메라가 안 보입니다. USB 3 포트(파란색)에 직접 꽂고, 다른 프로그램(RealSense Viewer 등)이 쓰고 있지 않은지 확인하세요.")
+        return
+    try:
+        cam = Camera(848, 480, 30)
+        depth, ir = None, None
+        for _ in range(30):
+            depth, ir = cam.read()
+        cam.close()
+        if depth is None:
+            print("[문제] 영상을 받지 못했습니다.")
+        else:
+            ok = depth[depth > 0]
+            print("영상 OK: 깊이 %dx%d, 바닥까지 거리(가운데 값) 약 %.0f mm, 깊이 있는 점 %.0f%%" % (
+                depth.shape[1], depth.shape[0], float(np.median(ok)) if ok.size else 0, 100.0 * ok.size / depth.size))
+    except SystemExit as e:
+        print("[문제]", e)
+    except Exception as e:  # noqa: BLE001
+        print("[문제] 카메라 열기 실패:", repr(e))
+
+
 def main():
+    log = open(os.path.join(HERE, "touch_log.txt"), "w", encoding="utf-8")
+    sys.stdout = Tee(sys.stdout, log)
+    sys.stderr = Tee(sys.stderr, log)
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(sys.argv))
+    try:
+        _main()
+    except SystemExit as e:
+        if e.code not in (None, 0):
+            print("[중단]", e.code)
+        raise
+    except Exception:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        raise
+
+
+def _main():
     ap = argparse.ArgumentParser(description="RealSense 바닥 터치 인식 → UDP")
     ap.add_argument("--width", type=int, default=848)
     ap.add_argument("--height", type=int, default=480)
@@ -495,11 +585,14 @@ def main():
     ap.add_argument("--settings", default=os.path.join(HERE, "touch_settings.json"))
     ap.add_argument("--calibrate", action="store_true", help="보정 모드 (마커 4개 클릭)")
     ap.add_argument("--show", action="store_true", help="카메라 화면과 조절 막대 보기")
+    ap.add_argument("--check", action="store_true", help="설치·카메라 점검")
     ap.add_argument("--parent-pid", type=int, default=0, help="이 프로그램이 꺼지면 같이 끝냄 (런처가 넣어 줌)")
     args = ap.parse_args()
     args.max_points = max(1, min(8, args.max_points))
     args._settings = load_settings(args.settings)
-    if args.calibrate:
+    if args.check:
+        check()
+    elif args.calibrate:
         calibrate(args)
     else:
         run(args)
