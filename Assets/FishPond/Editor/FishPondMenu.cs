@@ -142,7 +142,7 @@ namespace FishPond.EditorTools
             EnsureScene(TurtleScenePath, typeof(TurtleNestGame), false);
             b &= Build("거북이 알 지키기", TurtleScenePath, "Builds/TurtleNest/TurtleNest.exe");
             if (!string.IsNullOrEmpty(current) && File.Exists(current)) EditorSceneManager.OpenScene(current);
-            string msg = (a && b) ? "두 실행파일을 만들었습니다:\n" + Path.GetFullPath("Builds")
+            string msg = (a && b) ? "네 게임 실행파일을 만들었습니다:\n" + Path.GetFullPath("Builds")
                                    : "빌드 중 오류가 있었습니다. Console 창을 확인하세요.";
             Debug.Log("[FishPond] " + msg);
             if (a && b) EditorUtility.RevealInFinder(Path.GetFullPath("Builds/FishPond/FishPond.exe"));
