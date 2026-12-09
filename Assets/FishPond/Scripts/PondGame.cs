@@ -1147,7 +1147,11 @@ namespace FishPond
                 }
                 case GameState.Results:
                     resultT += dt;
-                    if (LauncherSession.Sequence) { if (resultT >= LauncherSession.GapSeconds) LauncherSession.Next(); }
+                    if (LauncherSession.Sequence)
+                    {
+                        // 게임당 시간(판 수)만큼 이 게임을 반복하고 다음 게임으로
+                        if (resultT >= LauncherSession.GapSeconds && LauncherSession.FinishRound()) StartGame();
+                    }
                     else if (resultT > 60f) EnterReady();
                     break;
             }
@@ -1191,7 +1195,10 @@ namespace FishPond
                 {
                     var next = LauncherSession.NextGame;
                     int left = Mathf.Max(0, Mathf.CeilToInt(LauncherSession.GapSeconds - resultT));
-                    sub = (string.IsNullOrEmpty(sub) ? "" : sub + "   ") + "다음 게임: " + (next != null ? next.title : "") + " (" + left + "초)";
+                    string what = LauncherSession.LastRoundHere
+                        ? "다음 게임: " + (next != null ? next.title : "")
+                        : "한 판 더! (" + (LauncherSession.RoundsDone + 2) + "/" + LauncherSession.RoundsPerGame + "판)";
+                    sub = (string.IsNullOrEmpty(sub) ? "" : sub + "   ") + what + " (" + left + "초)";
                 }
             }
             bool showName = state == GameState.Countdown || (state == GameState.Playing && remaining > settings.durationSec - 2.5f);

@@ -176,7 +176,7 @@ namespace FishPond
             y = 250f;
             GUI.Label(new Rect(x0, y, pw, 50f), auto ? "차례대로 할 게임을 고르세요 (누를 때마다 넣기/빼기)" : "할 게임을 누르면 바로 시작해요", header);
             y += 60f;
-            float cw = (pw - 30f) / 2f, ch = 128f;
+            float cw = (pw - 30f) / 2f, ch = 110f;
             int order = 0;
             for (int g = 0; g < LauncherSession.Games.Length; g++)
             {
@@ -217,10 +217,22 @@ namespace FishPond
                 if (Button(new Rect(gx + 290f, y, 80f, 64f), "-", new Color(0.5f, 0.7f, 0.85f))) { d.gapSec = Mathf.Max(5, d.gapSec - 5); LauncherSession.Save(); }
                 GUI.Label(new Rect(gx + 380f, y, 150f, 64f), "<size=40>" + d.gapSec + "초</size>", body);
                 if (Button(new Rect(gx + 530f, y, 80f, 64f), "+", new Color(0.5f, 0.7f, 0.85f))) { d.gapSec = Mathf.Min(300, d.gapSec + 5); LauncherSession.Save(); }
+
+                // 게임당 시간: (한 판 + 쉬는 시간) 단위로 늘이고 줄임 → 그만큼 같은 게임을 반복하고 다음 게임으로
+                y += 72f;
+                int rounds = LauncherSession.RoundsPerGame;
+                GUI.Label(new Rect(x0, y, 300f, 64f), "게임당 시간", header);
+                if (Button(new Rect(x0 + 300f, y, 80f, 64f), "-", new Color(0.5f, 0.7f, 0.85f))) { d.roundsPerGame = Mathf.Max(1, rounds - 1); LauncherSession.Save(); }
+                GUI.Label(new Rect(x0 + 390f, y, 220f, 64f), "<size=40>" + FormatSeconds(LauncherSession.GameSeconds) + "</size>", body);
+                if (Button(new Rect(x0 + 610f, y, 80f, 64f), "+", new Color(0.5f, 0.7f, 0.85f))) { d.roundsPerGame = Mathf.Min(60, rounds + 1); LauncherSession.Save(); }
+                int n = Mathf.Max(1, LauncherSession.SelectedGames().Count);
+                var info = new GUIStyle(body) { alignment = TextAnchor.MiddleLeft };
+                GUI.Label(new Rect(gx, y, pw * 0.5f - 20f, 64f),
+                    rounds + "판 반복 (한 칸 " + FormatSeconds(LauncherSession.CycleSeconds) + ")  ·  " + n + "개 게임 한 바퀴 " + FormatSeconds(n * LauncherSession.GameSeconds), info);
             }
 
             // 뜰채·아이템 크기
-            y += 80f;
+            y += 72f;
             GUI.Label(new Rect(x0, y, 300f, 64f), "뜰채 크기", header);
             if (Button(new Rect(x0 + 300f, y, 80f, 64f), "-", new Color(0.5f, 0.7f, 0.85f))) { d.netScale = Mathf.Max(0.5f, Mathf.Round(d.netScale * 10f - 1f) / 10f); LauncherSession.Save(); }
             GUI.Label(new Rect(x0 + 390f, y, 220f, 64f), "<size=40>" + Mathf.RoundToInt(d.netScale * 100f) + "%</size>", body);
@@ -234,7 +246,7 @@ namespace FishPond
             }
 
             // 배경 음악
-            y += 80f;
+            y += 72f;
             GUI.Label(new Rect(x0, y, 300f, 64f), "배경 음악", header);
             bool on = Music.Enabled;
             if (Button(new Rect(x0 + 300f, y, 160f, 64f), on ? "켜짐" : "꺼짐", new Color(0.5f, 0.85f, 0.65f), on)) Music.Enabled = !on;
@@ -249,11 +261,11 @@ namespace FishPond
             }
 
             // 시작 / 끝내기
-            y += 90f;
+            y += 86f;
             if (auto)
             {
                 int n = LauncherSession.SelectedGames().Count;
-                string label = n > 0 ? "자동 실행 시작  (" + n + "개 게임, 한 판 " + FormatMinutes(d.minutes) + ")" : "게임을 하나 이상 골라 주세요";
+                string label = n > 0 ? "자동 실행 시작  (" + n + "개 게임, 게임당 " + FormatSeconds(LauncherSession.GameSeconds) + ")" : "게임을 하나 이상 골라 주세요";
                 if (Button(new Rect(x0, y, pw - 240f, 90f), label, new Color(0.35f, 0.9f, 0.5f), n > 0) && n > 0)
                     LauncherSession.LaunchSequence();
             }
@@ -403,6 +415,15 @@ namespace FishPond
 #endif
             var st = new GUIStyle(small) { alignment = TextAnchor.MiddleLeft };
             GUI.Label(new Rect(x, y + 58f, 900f, 34f), info, st);
+        }
+
+        public static string FormatSeconds(int sec)
+        {
+            if (sec < 60) return sec + "초";
+            int h = sec / 3600, mm = (sec % 3600) / 60, ss = sec % 60;
+            string s = h > 0 ? h + "시간 " + (mm > 0 ? mm + "분" : "") : mm + "분";
+            if (ss > 0) s += " " + ss + "초";
+            return s.Trim();
         }
 
         public static string FormatMinutes(float m)

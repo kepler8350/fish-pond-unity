@@ -43,6 +43,7 @@ namespace FishPond
             public int mode = 0;               // 0 수동, 1 자동(차례대로)
             public float minutes = 1.5f;       // 한 판 시간 (분)
             public int gapSec = 15;            // 자동: 판 사이 쉬는 시간 (결과 화면 포함)
+            public int roundsPerGame = 1;      // 자동: 한 게임을 몇 판 하고 다음 게임으로 (게임당 시간 = 판 수 × (한 판 + 쉬는 시간))
             public string selected = "0,1,2,3";
             public bool autoRunOnBoot = false; // 자동: 프로그램을 켜면 바로 자동 실행
             public int controlMode = 0;        // 0 버튼: 뜰채가 저절로 다니고 내 앞 버튼을 눌러 잡기, 1 뜰채를 직접 움직이기
@@ -159,6 +160,26 @@ namespace FishPond
         public static bool Sequence { get { return Active && sequence; } }
         public static int RoundSeconds { get { return Mathf.Clamp(Mathf.RoundToInt(Settings.minutes * 60f), 20, 3600); } }
         public static int GapSeconds { get { return Mathf.Clamp(Settings.gapSec, 5, 600); } }
+        public static int RoundsPerGame { get { return Mathf.Clamp(Settings.roundsPerGame, 1, 60); } }
+        /// <summary>한 판 + 쉬는 시간 (게임당 시간을 늘리고 줄이는 한 칸)</summary>
+        public static int CycleSeconds { get { return RoundSeconds + GapSeconds; } }
+        /// <summary>자동: 한 게임에 머무는 시간</summary>
+        public static int GameSeconds { get { return RoundsPerGame * CycleSeconds; } }
+
+        /// <summary>자동: 지금 게임에서 끝낸 판 수</summary>
+        public static int RoundsDone { get; private set; }
+
+        /// <summary>자동: 한 판이 끝나고 쉬는 시간이 지났을 때. 이 게임을 한 판 더 하면 true, 다음 게임으로 넘어가면 false</summary>
+        public static bool FinishRound()
+        {
+            RoundsDone++;
+            if (RoundsDone < RoundsPerGame) return true;
+            Next();
+            return false;
+        }
+
+        /// <summary>자동: 지금 판이 이 게임의 마지막 판인가</summary>
+        public static bool LastRoundHere { get { return RoundsDone + 1 >= RoundsPerGame; } }
 
         static bool sequence;
         static readonly List<int> playlist = new List<int>();
@@ -168,7 +189,7 @@ namespace FishPond
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
         {
-            Active = false; sequence = false; playlist.Clear(); index = 0; data = null; BootHandled = false;
+            Active = false; sequence = false; playlist.Clear(); index = 0; data = null; BootHandled = false; RoundsDone = 0;
         }
 
         public static bool IsSelected(int g)
@@ -240,6 +261,7 @@ namespace FishPond
 
         static void Load(int g)
         {
+            RoundsDone = 0;
             var scene = Games[g].scene;
             if (!Application.CanStreamedLevelBeLoaded(scene))
             {
