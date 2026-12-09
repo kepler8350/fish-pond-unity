@@ -148,14 +148,31 @@ namespace FishPond
         {
             MakeStyles();
             float s = Screen.height / 1080f;
-            GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1f));
-            float W = Screen.width / s, H = 1080f;
+            var baseMatrix = Matrix4x4.Scale(new Vector3(s, s, 1f));
+            GUI.matrix = baseMatrix;
+            float fullW = Screen.width / s, fullH = 1080f;
+
+            // 바닥에 비치는 둥근 게임 화면 안에 런처 전체가 들어가게:
+            // 게임과 같은 원(화면 짧은 변 × 0.98)을 깔고, 설정 판(1540×1040)을 원 안에 꼭 맞게 줄여 가운데에 둠
+            float diameter = Mathf.Min(fullW, fullH) * 0.98f;
+            var center = new Vector2(fullW * 0.5f, fullH * 0.5f);
+            if (discTex == null) discTex = MakeCircleTex(false);
+            var oldCol = GUI.color;
+            GUI.color = new Color(0.01f, 0.07f, 0.12f, 0.78f);
+            GUI.DrawTexture(new Rect(center.x - diameter * 0.5f, center.y - diameter * 0.5f, diameter, diameter), discTex);
+            GUI.color = oldCol;
+            const float boxW = 1540f, boxH = 940f;    // 설정 판 크기 (아래 좌표계 기준: x 20~1560, y 20~960)
+            float k = Mathf.Min(1f, diameter / Mathf.Sqrt(boxW * boxW + boxH * boxH));
+            GUI.matrix = baseMatrix * Matrix4x4.TRS(
+                new Vector3(center.x - 790f * k, center.y - 490f * k, 0f), Quaternion.identity, new Vector3(k, k, 1f));
+
+            float W = 1580f;
             var d = LauncherSession.Settings;
             bool auto = d.mode == 1;
 
-            float pw = Mathf.Min(W - 60f, 1500f);
-            float x0 = (W - pw) * 0.5f;
-            Fill(new Rect(x0 - 20f, 20f, pw + 40f, H - 40f), new Color(0.01f, 0.07f, 0.12f, 0.72f));
+            float pw = 1500f;
+            float x0 = 40f;
+            Fill(new Rect(x0 - 20f, 20f, pw + 40f, boxH), new Color(0.01f, 0.07f, 0.12f, 0.6f));
 
             GUI.Label(new Rect(x0, 40f, pw, 100f), "바다 놀이 게임", title);
             // 조작 방식 (오른쪽 위)
@@ -272,13 +289,20 @@ namespace FishPond
             else GUI.Label(new Rect(x0, y, pw - 240f, 90f), "위의 게임을 누르면 바로 시작해요", body);
             if (Button(new Rect(x0 + pw - 220f, y, 220f, 90f), "끝내기", new Color(0.85f, 0.45f, 0.4f))) Application.Quit();
 
-            GUI.Label(new Rect(x0, H - 80f, pw, 40f),
+            GUI.Label(new Rect(x0, 905f, pw, 40f),
                 "버튼: 숫자키 1~4 · 터치 · 센서   |   게임 중  F10: 이 화면으로    |    Esc: 일시정지    |    F1: 게임 설정    |    F11: 전체 화면", small);
 
-            if (TouchCamera.Calibrating) DrawCalibration(W, H);
+            if (TouchCamera.Calibrating)
+            {
+                // 보정 화면은 게임과 같은 자리에 버튼을 그려야 하므로 화면 전체 좌표로
+                var keep = GUI.matrix;
+                GUI.matrix = baseMatrix;
+                DrawCalibration(fullW, fullH);
+                GUI.matrix = keep;
+            }
             if (TouchCamera.CalibrationMessage != null)
             {
-                var r = new Rect(W * 0.5f - 460f, H * 0.5f - 60f, 920f, 120f);
+                var r = new Rect(W * 0.5f - 460f, 430f, 920f, 120f);
                 Fill(r, new Color(0f, 0.05f, 0.09f, 0.94f));
                 Fill(new Rect(r.x, r.yMax - 8f, r.width, 8f), TouchCamera.CalibrationSucceeded ? new Color(0.35f, 0.9f, 0.5f) : new Color(0.95f, 0.6f, 0.4f));
                 GUI.Label(r, TouchCamera.CalibrationMessage, cardTitle);
@@ -286,7 +310,7 @@ namespace FishPond
 
             if (bootCountdown > 0f)
             {
-                var r = new Rect(W * 0.5f - 420f, H * 0.5f - 110f, 840f, 220f);
+                var r = new Rect(W * 0.5f - 420f, 380f, 840f, 220f);
                 Fill(r, new Color(0f, 0.05f, 0.09f, 0.92f));
                 GUI.Label(new Rect(r.x, r.y + 30f, r.width, 80f), Mathf.CeilToInt(bootCountdown) + "초 뒤 자동 실행을 시작해요", cardTitle);
                 if (Button(new Rect(r.x + 270f, r.y + 120f, 300f, 70f), "취소 (Esc)", new Color(0.85f, 0.45f, 0.4f))) bootCountdown = -1f;
