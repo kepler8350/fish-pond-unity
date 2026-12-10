@@ -2,7 +2,9 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 set PY=
-py -3.12 -c "import sys" >nul 2>nul && set "PY=py -3.12"
+rem 런처와 함께 들어 있는 파이썬(python 폴더)이 있으면 그걸 씀 (설치 필요 없음)
+if exist "%~dp0python\python.exe" set PY="%~dp0python\python.exe"
+if not defined PY py -3.12 -c "import sys" >nul 2>nul && set "PY=py -3.12"
 if not defined PY py -3.11 -c "import sys" >nul 2>nul && set "PY=py -3.11"
 if not defined PY py -3.10 -c "import sys" >nul 2>nul && set "PY=py -3.10"
 if not defined PY py -3 -c "import sys" >nul 2>nul && set "PY=py -3"

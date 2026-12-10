@@ -187,6 +187,8 @@ namespace FishPond.EditorTools
                 if (ok && File.Exists("CREDITS.md"))
                     File.Copy("CREDITS.md", Path.Combine(Path.GetDirectoryName(exePath), "CREDITS.md"), true);
                 if (ok) CopyTracker(Path.Combine(Path.GetDirectoryName(exePath), "tracker"));
+                // 런처에는 센서용 파이썬(카메라 패키지 포함)을 통째로 넣음 → 다른 PC에 Builds 폴더만 복사해도 설치 없이 센서가 동작
+                if (ok && exePath.Replace('\\', '/').Contains("/Launcher/")) BundlePython(Path.Combine(Path.GetDirectoryName(exePath), "tracker"));
                 return ok;
             }
             finally
@@ -208,8 +210,156 @@ namespace FishPond.EditorTools
                 var name = Path.GetFileName(f);
                 var ext = Path.GetExtension(f).ToLowerInvariant();
                 var to = Path.Combine(dst, name);
+                if (name.StartsWith("touch_log")) continue;   // 이 PC의 실행 기록은 안 옮김
                 if (ext == ".py" || ext == ".bat" || ext == ".txt") File.Copy(f, to, true);
                 else if (ext == ".json" && !File.Exists(to)) File.Copy(f, to, false);
+            }
+        }
+
+        // ---------------------------------------------------------------- 센서용 파이썬 묶기
+        static int RunPy(string exe, string args, out string output)
+        {
+            output = "";
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = exe, Arguments = args, UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                };
+                psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+                using (var p = System.Diagnostics.Process.Start(psi))
+                {
+                    output = p.StandardOutput.ReadToEnd().Trim();
+                    string err = p.StandardError.ReadToEnd();
+                    p.WaitForExit(600000);
+                    if (p.ExitCode != 0 && !string.IsNullOrEmpty(err)) output += "\n" + err.Trim();
+                    return p.ExitCode;
+                }
+            }
+            catch (Exception e) { output = e.Message; return -1; }
+        }
+
+        /// <summary>
+        /// 이 PC에서 센서가 동작하는 파이썬(3.10~3.12, pyrealsense2·opencv·numpy 포함)을 tracker/python 으로 복사.
+        /// 다른 PC에서는 런처가 이 파이썬을 먼저 씀 → 파이썬·패키지 설치가 필요 없음.
+        /// 이미 같은 것이 들어 있으면 건너뜀 (python/bundle.txt 로 확인).
+        /// </summary>
+        static void BundlePython(string trackerDir)
+        {
+            string exe = null, pre = null, info = null;
+            foreach (var t in new[] { new[] { "py", "-3.12 " }, new[] { "py", "-3.11 " }, new[] { "py", "-3.10 " }, new[] { "python", "" } })
+            {
+                string o;
+                if (RunPy(t[0], t[1] + "-c \"import sys;print(sys.version_info[0]*100+sys.version_info[1])\"", out o) != 0) continue;
+                int v;
+                if (!int.TryParse(o.Trim(), out v) || v < 310 || v > 312) continue;
+                exe = t[0]; pre = t[1];
+                break;
+            }
+            if (exe == null)
+            {
+                Debug.LogWarning("[FishPond] 센서용 파이썬(3.10~3.12)을 이 PC에서 못 찾아 런처에 넣지 못했어요. 다른 PC에서는 런처의 「센서 설치」를 써야 해요.");
+                return;
+            }
+            string chk;
+            if (RunPy(exe, pre + "-c \"import pyrealsense2, cv2, numpy\"", out chk) != 0)
+            {
+                Debug.Log("[FishPond] 이 PC 파이썬에 센서 패키지를 설치합니다…");
+                string o;
+                RunPy(exe, pre + "-m pip install -r \"" + Path.GetFullPath("tools/tracker/requirements_realsense.txt") + "\"", out o);
+                if (RunPy(exe, pre + "-c \"import pyrealsense2, cv2, numpy\"", out chk) != 0)
+                {
+                    Debug.LogWarning("[FishPond] 센서 패키지를 설치하지 못해 런처에 파이썬을 넣지 못했어요:\n" + chk);
+                    return;
+                }
+            }
+            // 파이썬 위치와 패키지 위치
+            const string probe = "import sys, os, pyrealsense2, cv2, numpy, platform\n" +
+                "print(sys.base_prefix)\n" +
+                "for m in (pyrealsense2, cv2, numpy): print(os.path.dirname(os.path.dirname(os.path.abspath(m.__file__))))\n" +
+                "print(platform.python_version(), numpy.__version__, cv2.__version__)";
+            string tmp = Path.Combine(Path.GetTempPath(), "fishpond_pyprobe.py");
+            File.WriteAllText(tmp, probe);
+            if (RunPy(exe, pre + "\"" + tmp + "\"", out info) != 0) { Debug.LogWarning("[FishPond] 파이썬 정보를 못 읽었어요: " + info); return; }
+            var lines = info.Replace("\r", "").Split('\n');
+            if (lines.Length < 5) return;
+            string basePrefix = lines[0].Trim();
+            var siteDirs = new HashSet<string> { lines[1].Trim(), lines[2].Trim(), lines[3].Trim() };
+            string stamp = basePrefix + " | " + lines[4].Trim();
+
+            string dst = Path.Combine(trackerDir, "python");
+            string stampFile = Path.Combine(dst, "bundle.txt");
+            if (File.Exists(stampFile) && File.ReadAllText(stampFile).Trim() == stamp && File.Exists(Path.Combine(dst, "python.exe")))
+            {
+                Debug.Log("[FishPond] 센서용 파이썬이 이미 들어 있어요 (" + stamp + ")");
+                return;
+            }
+            try
+            {
+                EditorUtility.DisplayProgressBar("센서용 파이썬 넣는 중", basePrefix, 0.2f);
+                if (Directory.Exists(dst)) Directory.Delete(dst, true);
+                // 1) 파이썬 본체 (테스트·문서·tkinter 등 안 쓰는 것과 site-packages 는 빼고)
+                var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "Lib/site-packages", "Lib/test", "Lib/idlelib", "Lib/tkinter", "Lib/turtledemo", "Lib/ensurepip",
+                    "Lib/lib2to3", "Lib/pydoc_data", "tcl", "Doc", "Tools", "include", "libs", "Scripts",
+                };
+                CopyDir(basePrefix, dst, "", skip);
+                // 2) 센서 패키지만 (pyrealsense2, cv2/opencv, numpy 와 그 DLL 폴더)
+                EditorUtility.DisplayProgressBar("센서용 파이썬 넣는 중", "카메라 패키지", 0.6f);
+                string sp = Path.Combine(dst, "Lib", "site-packages");
+                Directory.CreateDirectory(sp);
+                var prefixes = new[] { "pyrealsense2", "cv2", "numpy", "opencv_python" };
+                foreach (var sd in siteDirs)
+                {
+                    if (!Directory.Exists(sd)) continue;
+                    foreach (var e in Directory.GetFileSystemEntries(sd))
+                    {
+                        var n = Path.GetFileName(e).ToLowerInvariant();
+                        bool want = false;
+                        foreach (var px in prefixes) if (n.StartsWith(px)) want = true;
+                        if (!want) continue;
+                        if (Directory.Exists(e)) CopyDir(e, Path.Combine(sp, Path.GetFileName(e)), "", null);
+                        else File.Copy(e, Path.Combine(sp, Path.GetFileName(e)), true);
+                    }
+                }
+                // 3) Visual C++ 실행 DLL (새 PC에 없을 수 있음)
+                string sys32 = Environment.GetFolderPath(Environment.SpecialFolder.System);
+                foreach (var dll in new[] { "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "vcruntime140.dll", "vcruntime140_1.dll", "concrt140.dll" })
+                {
+                    var from = Path.Combine(sys32, dll);
+                    var to = Path.Combine(dst, dll);
+                    if (File.Exists(from) && !File.Exists(to)) File.Copy(from, to);
+                }
+                File.WriteAllText(stampFile, stamp);
+                // 4) 넣은 파이썬으로 바로 확인
+                string ok;
+                var bundled = Path.Combine(dst, "python.exe");
+                int code = RunPy(bundled, "-s -c \"import pyrealsense2, cv2, numpy; print('ok')\"", out ok);
+                if (code == 0) Debug.Log("[FishPond] 센서용 파이썬을 런처에 넣었어요 → " + dst + " (" + stamp + ")");
+                else Debug.LogWarning("[FishPond] 런처에 넣은 파이썬 확인 실패: " + ok);
+            }
+            catch (Exception e) { Debug.LogWarning("[FishPond] 센서용 파이썬을 넣지 못했어요: " + e.Message); }
+            finally { EditorUtility.ClearProgressBar(); }
+        }
+
+        static void CopyDir(string src, string dst, string rel, HashSet<string> skip)
+        {
+            Directory.CreateDirectory(dst);
+            foreach (var f in Directory.GetFiles(src))
+            {
+                if (f.EndsWith(".pyc")) continue;
+                File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
+            }
+            foreach (var d in Directory.GetDirectories(src))
+            {
+                var name = Path.GetFileName(d);
+                if (name == "__pycache__") continue;
+                var r = rel.Length == 0 ? name : rel + "/" + name;
+                if (skip != null && skip.Contains(r)) continue;
+                CopyDir(d, Path.Combine(dst, name), r, skip);
             }
         }
 

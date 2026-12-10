@@ -325,25 +325,37 @@ class Camera:
             sys.exit("RealSense 카메라를 찾지 못했습니다. USB 3 포트에 꽂혀 있는지 확인하세요.")
         dev = ctx.query_devices()[0]
         print("카메라:", dev.get_info(rs.camera_info.name), dev.get_info(rs.camera_info.serial_number))
+        usb = dev.get_info(rs.camera_info.usb_type_descriptor) if dev.supports(rs.camera_info.usb_type_descriptor) else "?"
+        print("USB:", usb)
+        if usb.startswith("2"):
+            print("[알림] 카메라가 USB 2 로 연결돼 있어요. 컬러 영상이 안 나오거나 느릴 수 있어요 → USB 3 포트(파란색)에 직접 꽂으세요.")
         self.pipe = rs.pipeline()
+        self.align = None
+        self.has_color = False
+        prof = None
+        if color:
+            # 보정용: 기본은 컬러(RGB) 카메라. 프로젝터가 비춘 버튼은 컬러에서만 잘 보임 (적외선에는 거의 안 보임)
+            # 컬러 영상은 깊이 영상 자리에 맞춰(align) 씀. 여러 설정을 차례로 시도
+            tries = [((width, height, fps), (640, 480, fps)), ((640, 480, 30), (640, 480, 30)),
+                     ((640, 480, 15), (640, 480, 15)), ((480, 270, 15), (424, 240, 15))]
+            for (dw, dh, df), (cw, ch, cf) in tries:
+                cfg = rs.config()
+                cfg.enable_stream(rs.stream.depth, dw, dh, rs.format.z16, df)
+                cfg.enable_stream(rs.stream.color, cw, ch, rs.format.bgr8, cf)
+                try:
+                    prof = self.pipe.start(cfg)
+                    self.align = rs.align(rs.stream.depth)
+                    self.has_color = True
+                    print("컬러(RGB) 카메라로 보정합니다: 깊이 %dx%d, 컬러 %dx%d @%d" % (dw, dh, cw, ch, cf))
+                    break
+                except RuntimeError as e:
+                    print("  컬러 설정 %dx%d@%d 실패: %s" % (cw, ch, cf, e))
+                    prof = None
+            if prof is None:
+                print("[알림] 컬러(RGB) 카메라를 열 수 없어 적외선 화면으로 보정합니다 (버튼이 잘 안 보일 수 있어요). USB 3 연결을 확인하세요.")
         cfg = rs.config()
         cfg.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
         cfg.enable_stream(rs.stream.infrared, 1, width, height, rs.format.y8, fps)
-        self.align = None
-        prof = None
-        if color:
-            # 보정용: 컬러 카메라가 있으면 컬러 영상을 깊이 영상 자리에 맞춰 씀 (프로젝터 마커가 잘 보임)
-            try:
-                cfg.enable_stream(rs.stream.color, 640, 480, rs.format.bgr8, fps)
-                prof = self.pipe.start(cfg)
-                self.align = rs.align(rs.stream.depth)
-                print("컬러 카메라로 보정 화면을 보여 줍니다.")
-            except RuntimeError:
-                print("[알림] 컬러 카메라가 없거나 열 수 없어 적외선 화면으로 보정합니다.")
-                cfg = rs.config()
-                cfg.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
-                cfg.enable_stream(rs.stream.infrared, 1, width, height, rs.format.y8, fps)
-                prof = None
         if prof is None:
             try:
                 prof = self.pipe.start(cfg)
@@ -385,11 +397,16 @@ class Camera:
             if c:
                 color = np.asanyarray(c.get_data()).copy()
         d = fs.get_depth_frame()
-        ir = fs.get_infrared_frame(1)
-        if not d or not ir:
+        ir = None if self.has_color else fs.get_infrared_frame(1)
+        if not d or (not self.has_color and not ir):
             return None, None, None
         d = self.temporal.process(self.spatial.process(d))
         depth = np.asanyarray(d.get_data()).astype(np.float32) * self.scale_mm
+        if self.has_color:
+            if color is None:
+                return None, None, None
+            ir_img = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)   # 적외선 대신 컬러를 흑백으로
+            return depth, ir_img, color
         return depth, np.asanyarray(ir.get_data()), color
 
     def read(self):

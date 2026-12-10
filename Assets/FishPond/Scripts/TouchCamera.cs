@@ -154,6 +154,7 @@ namespace FishPond
                     UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardOutput = true, RedirectStandardError = true,
                 };
+                if (exe.EndsWith("python.exe")) psi.EnvironmentVariables["PYTHONNOUSERSITE"] = "1";
                 using (var p = Process.Start(psi))
                 {
                     output = p.StandardOutput.ReadToEnd().Trim();
@@ -170,6 +171,24 @@ namespace FishPond
             if (probe >= 0 && !force) return probe;
             probe = 0;
             var folder = Folder;
+            // 1) 런처와 함께 들어 있는 파이썬 (tracker/python) — 설치 없이 바로
+            if (folder != null)
+            {
+                var bundled = Path.Combine(folder, Path.Combine("python", "python.exe"));
+                if (File.Exists(bundled))
+                {
+                    string ver, err;
+                    if (Run(bundled, "-c \"import sys;print('%d.%d.%d' % sys.version_info[:3])\"", folder, 15000, out ver) == 0
+                        && Run(bundled, "-c \"import pyrealsense2, cv2, numpy\"", folder, 30000, out err) == 0)
+                    {
+                        pyExe = bundled; pyPrefix = ""; pyVersion = ver; probe = 2;
+                        Debug.Log("[FishPond] 런처에 들어 있는 센서용 파이썬을 씁니다 (" + ver + ")");
+                        return probe;
+                    }
+                    Debug.LogWarning("[FishPond] 런처에 들어 있는 파이썬이 이 PC에서 안 돌아가요 → 설치된 파이썬을 찾습니다");
+                }
+            }
+            // 2) 이 PC에 설치된 파이썬
             var tries = new[] { new[] { "py", "-3.12 " }, new[] { "py", "-3.11 " }, new[] { "py", "-3.10 " }, new[] { "py", "-3 " }, new[] { "python", "" } };
             foreach (var t in tries)
             {
@@ -246,6 +265,7 @@ namespace FishPond
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
+                if (pyExe.EndsWith("python.exe")) psi.EnvironmentVariables["PYTHONNOUSERSITE"] = "1";   // 이 PC의 다른 파이썬 패키지와 섞이지 않게
                 p = Process.Start(psi);
                 lastError = null;
                 checkedAt = -999f;
