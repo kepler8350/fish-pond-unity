@@ -400,24 +400,27 @@ namespace FishPond
             GUI.DrawTexture(new Rect(c.x - R, c.y - R, R * 2f, R * 2f), ringTex);
             float[] deg = { 225f, 315f, 45f, 135f };
             string[] names = { "1 빨강", "2 노랑", "3 초록", "4 파랑" };
+            int show = TouchCamera.CalibrationShow;   // 자동 보정: 보정 프로그램이 켜 달라는 버튼만 (0 없음, 1~4 하나, 5 모두)
             for (int i = 0; i < 4; i++)
             {
+                if (show != 5 && show != i + 1) continue;
                 float a = deg[i] * Mathf.Deg2Rad;
                 var p = c + new Vector2(Mathf.Cos(a), -Mathf.Sin(a)) * R * 0.82f;
                 float br = R * 0.12f;
-                var col = PondGame.PlayerColors[i];
-                GUI.color = col;
+                GUI.color = show == 5 ? PondGame.PlayerColors[i] : Color.white;   // 하나만 켤 때는 가장 밝은 흰색 (카메라가 찾기 쉽게)
                 GUI.DrawTexture(new Rect(p.x - br, p.y - br, br * 2f, br * 2f), discTex);
-                GUI.color = Color.white;
-                GUI.DrawTexture(new Rect(p.x - br * 0.18f, p.y - br * 0.18f, br * 0.36f, br * 0.36f), discTex);
-                GUI.color = old;
-                var lab = new Rect(p.x - 120f, p.y + br + 4f, 240f, 50f);
-                GUI.Label(lab, names[i], cardDesc);
+                if (show == 5)
+                {
+                    GUI.color = Color.white;
+                    GUI.DrawTexture(new Rect(p.x - br * 0.18f, p.y - br * 0.18f, br * 0.36f, br * 0.36f), discTex);
+                    GUI.color = old;
+                    GUI.Label(new Rect(p.x - 120f, p.y + br + 4f, 240f, 50f), names[i], cardDesc);
+                }
             }
             GUI.color = old;
             GUI.Label(new Rect(c.x - 600f, c.y - 120f, 1200f, 70f), "센서 보정", cardTitle);
             GUI.Label(new Rect(c.x - 600f, c.y - 50f, 1200f, 100f),
-                "PC 화면의 카메라 창에서 1 → 2 → 3 → 4 버튼 가운데를 클릭하세요\n카메라 창이 안 보이면 작업 표시줄의 파이썬 창을 누르세요", cardDesc);
+                "자동으로 버튼을 하나씩 켜서 찾고 있어요. 바닥 위에서 비켜 주세요\n(자동으로 안 되면 카메라 창이 떠요: 1 → 2 → 3 → 4 버튼 가운데를 클릭)", cardDesc);
             if (Button(new Rect(c.x - 130f, c.y + 70f, 260f, 64f), "취소 (Esc)", new Color(0.85f, 0.45f, 0.4f)))
                 TouchCamera.CancelCalibration();
         }

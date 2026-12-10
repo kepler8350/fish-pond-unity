@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
@@ -307,19 +308,67 @@ namespace FishPond
         }
 
         /// <summary>보정 시작: 센서를 끄고 보정 창(카메라 화면)을 띄움</summary>
+        // ---------------------------------------------------------------- 자동 보정
+        // 보정 프로그램이 127.0.0.1:7779 로 「show N」을 보내면 런처가 버튼을 켬:
+        // 0 = 모두 끔(검정), 1~4 = 그 버튼만 밝게, 5 = 모두 켬. 카메라가 밝아진 자리를 찾아 저장 → 모니터가 하나여도 클릭 없이 보정
+        const int CalibPort = 7779;
+        static volatile int calShow = 5;
+        static Thread calThread;
+        static UdpClient calUdp;
+
+        /// <summary>보정 화면에 켤 버튼: 0 없음, 1~4 그 버튼만, 5 모두</summary>
+        public static int CalibrationShow { get { return calShow; } }
+
+        static void StartCalibListener()
+        {
+            StopCalibListener();
+            calShow = 5;
+            try
+            {
+                calUdp = new UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, CalibPort));
+                calThread = new Thread(() =>
+                {
+                    var ep = new System.Net.IPEndPoint(System.Net.IPAddress.Any, 0);
+                    while (true)
+                    {
+                        try
+                        {
+                            var msg = Encoding.UTF8.GetString(calUdp.Receive(ref ep)).Trim();
+                            int n;
+                            if (msg.StartsWith("show ") && int.TryParse(msg.Substring(5), out n)) calShow = Mathf.Clamp(n, 0, 5);
+                        }
+                        catch (Exception) { return; }   // 소켓을 닫으면 끝
+                    }
+                }) { IsBackground = true, Name = "TouchCalibListener" };
+                calThread.Start();
+            }
+            catch (Exception e) { Debug.LogWarning("[FishPond] 자동 보정 포트를 열지 못했어요: " + e.Message); }
+        }
+
+        static void StopCalibListener()
+        {
+            try { if (calUdp != null) calUdp.Close(); } catch (Exception) { }
+            calUdp = null;
+            calThread = null;
+            calShow = 5;
+        }
+
         public static void StartCalibration()
         {
             if (Calibrating) return;
             Stop();
+            StartCalibListener();
             var path = ButtonsPath;
             calibFileTimeBefore = path != null && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
             CalibrationMessage = null;
-            Launch("--calibrate-buttons --delay 1.5 --parent-pid " + MyPid, out calibProc);
+            Launch("--calibrate-buttons --auto --delay 1.5 --parent-pid " + MyPid, out calibProc);
+            if (calibProc == null) StopCalibListener();
         }
 
         public static void CancelCalibration()
         {
             Stop();
+            StopCalibListener();
             CalibrationMessage = "보정을 취소했어요";
             CalibrationSucceeded = false;
         }
@@ -338,6 +387,7 @@ namespace FishPond
             try { done = calibProc.HasExited; } catch (Exception) { done = true; }
             if (!done) return;
             calibProc = null;
+            StopCalibListener();
             var path = ButtonsPath;
             bool ok = path != null && File.Exists(path) && File.GetLastWriteTimeUtc(path) > calibFileTimeBefore;
             CalibrationSucceeded = ok;

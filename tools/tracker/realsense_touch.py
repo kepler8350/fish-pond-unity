@@ -422,11 +422,96 @@ def load_buttons(path):
         return json.load(f)
 
 
+def save_buttons(args, pts, shape):
+    d = [math.dist(pts[i], pts[(i + 1) % 4]) for i in range(4)]
+    radius = 0.12 * sum(d) / 4.0
+    with open(args.buttons_file, "w", encoding="utf-8") as f:
+        json.dump({"centers": [list(map(float, p)) for p in pts], "radius": radius,
+                   "size": [int(shape[1]), int(shape[0])]}, f, indent=2)
+    print("버튼 보정 완료 → %s (자리 반지름 %.0f픽셀)" % (args.buttons_file, radius))
+
+
+def auto_find_buttons(cam, port, settle=0.9, frames=6):
+    """자동 보정: 런처(127.0.0.1:port)에게 버튼을 하나씩 켜 달라고 하고, 카메라 화면에서 밝아진 자리를 찾음.
+    「show 0」 = 모두 끔(검정), 「show 1~4」 = 그 버튼만 밝게. 모니터가 하나뿐이어도 클릭 없이 끝남.
+    실패하면 None (그때는 손으로 클릭하는 보정 창을 띄움)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+    def show(n):
+        for _ in range(3):   # UDP 가 빠질 때를 대비해 몇 번
+            sock.sendto(("show %d" % n).encode("utf-8"), ("127.0.0.1", port))
+            time.sleep(0.03)
+
+    def grab():
+        t_end = time.time() + settle
+        while time.time() < t_end:   # 화면이 바뀌고 카메라 노출이 따라올 때까지 버림
+            cam.read_color()
+        acc, n = None, 0
+        while n < frames:
+            depth, ir, color = cam.read_color()
+            if depth is None:
+                continue
+            g = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY) if color is not None else ir
+            g = g.astype(np.float32)
+            acc = g if acc is None else acc + g
+            n += 1
+        return acc / n, depth.shape
+
+    print("자동 보정: 런처가 버튼을 하나씩 켭니다. 바닥 위에서 비켜 주세요.")
+    show(0)
+    base, shape = grab()
+    pts = []
+    for i in range(1, 5):
+        show(i)
+        lit, _ = grab()
+        diff = cv2.GaussianBlur(lit - base, (9, 9), 0)
+        peak = float(diff.max())
+        if peak < 18:
+            print("  버튼 %d: 밝아진 자리를 못 찾았어요 (차이 %.0f)" % (i, peak))
+            show(0)
+            return None, shape
+        m = (diff > peak * 0.5).astype(np.uint8)
+        n, _, stats, cents = cv2.connectedComponentsWithStats(m)
+        if n < 2:
+            return None, shape
+        j = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        area = int(stats[j, cv2.CC_STAT_AREA])
+        pts.append((float(cents[j][0]), float(cents[j][1])))
+        print("  버튼 %d: (%.0f, %.0f) 넓이 %d, 밝기 차이 %.0f" % (i, pts[-1][0], pts[-1][1], area, peak))
+        show(0)
+        base, _ = grab()   # 다음 버튼 비교용 검정 화면 (노출 변화 따라감)
+    # 같은 자리를 두 번 찾았으면 실패
+    for a in range(4):
+        for b in range(a + 1, 4):
+            if math.dist(pts[a], pts[b]) < 10:
+                print("  버튼 %d, %d 가 같은 자리로 잡혔어요" % (a + 1, b + 1))
+                return None, shape
+    show(5)
+    return pts, shape
+
+
 def calibrate(args):
     buttons = args.calibrate_buttons
     cam = Camera(args.width, args.height, args.fps, color=True)
     cam.emitter(False)  # 점무늬 레이저를 꺼서 바닥에 비친 마커가 잘 보이게
     cam.auto_exposure()
+    if buttons and args.auto:
+        try:
+            found, shape = auto_find_buttons(cam, args.launcher_port)
+        except Exception as e:  # noqa: BLE001
+            print("자동 보정 오류:", repr(e))
+            found, shape = None, None
+        if found:
+            save_buttons(args, found, shape)
+            cam.emitter(True)
+            cam.close()
+            return
+        print("자동 보정이 안 돼서 손으로 클릭하는 보정 창을 띄웁니다.")
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.sendto(b"show 5", ("127.0.0.1", args.launcher_port))   # 손 보정용: 버튼 4개 모두 켬
+        except OSError:
+            pass
     avg = None   # 적외선 화면 잡음을 줄이려고 여러 장 평균
     show_color = True
     det = None
@@ -521,12 +606,7 @@ def calibrate(args):
                 if pts:
                     pts.pop()
         if buttons:
-            d = [math.dist(pts[i], pts[(i + 1) % 4]) for i in range(4)]
-            radius = 0.12 * sum(d) / 4.0
-            with open(args.buttons_file, "w", encoding="utf-8") as f:
-                json.dump({"centers": [list(map(float, p)) for p in pts], "radius": radius,
-                           "size": [int(depth.shape[1]), int(depth.shape[0])]}, f, indent=2)
-            print("버튼 보정 완료 → %s (자리 반지름 %.0f픽셀)" % (args.buttons_file, radius))
+            save_buttons(args, pts, depth.shape)
             return
         markers = marker_viewports(args.aspect)
         H = cv2.getPerspectiveTransform(np.array(pts, dtype=np.float32), np.array(markers, dtype=np.float32))
@@ -963,6 +1043,8 @@ def _main():
     ap.add_argument("--calibrate", action="store_true", help="마커 보정 (원 안 어디든 방식용, 마커 4개 클릭)")
     ap.add_argument("--calibrate-buttons", action="store_true", help="버튼 보정 (둥근 버튼 4개 가운데 클릭)")
     ap.add_argument("--buttons-file", default=os.path.join(HERE, "touch_buttons.json"))
+    ap.add_argument("--auto", action="store_true", help="버튼 보정을 자동으로 (런처가 버튼을 하나씩 켜 줌)")
+    ap.add_argument("--launcher-port", type=int, default=7779, help="자동 보정 때 런처에 보내는 포트")
     ap.add_argument("--show", action="store_true", help="카메라 화면과 조절 막대 보기")
     ap.add_argument("--check", action="store_true", help="설치·카메라 점검")
     ap.add_argument("--check-step", default=None, help=argparse.SUPPRESS)
