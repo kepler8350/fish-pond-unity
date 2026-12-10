@@ -203,12 +203,12 @@ namespace FishPond
         }
 
         /// <summary>센서 프로그램이 꺼졌을 때 touch_log.txt 에서 이유를 찾아 쉬운 말로</summary>
-        static string LogReason()
+        static string LogReason(string file = "touch_log.txt")
         {
             try
             {
                 var f = Folder;
-                var path = f == null ? null : Path.Combine(f, "touch_log.txt");
+                var path = f == null ? null : Path.Combine(f, file);
                 if (path == null || !File.Exists(path)) return null;
                 var lines = File.ReadAllLines(path);
                 for (int i = lines.Length - 1; i >= 0; i--)
@@ -391,7 +391,8 @@ namespace FishPond
             var path = ButtonsPath;
             bool ok = path != null && File.Exists(path) && File.GetLastWriteTimeUtc(path) > calibFileTimeBefore;
             CalibrationSucceeded = ok;
-            CalibrationMessage = ok ? "보정 완료! 센서를 켰어요" : "보정이 저장되지 않았어요 (버튼 4개를 모두 클릭해야 해요)";
+            CalibrationMessage = ok ? "보정 완료! 센서를 켰어요"
+                : "보정 실패: " + (LogReason("touch_log_calibrate.txt") ?? "버튼을 찾지 못했어요 (바닥이 너무 밝거나 카메라가 버튼을 못 봐요)");
             if (ok)
             {
                 LauncherSession.Settings.touchCamera = true;
