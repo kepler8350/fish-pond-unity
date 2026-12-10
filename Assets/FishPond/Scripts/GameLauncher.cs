@@ -332,7 +332,18 @@ namespace FishPond
                 LauncherSession.Save();
                 if (d.touchCamera) TouchCamera.Start(); else TouchCamera.Stop();
             }
-            if (SmallButton(bCal, "센서 보정", new Color(1f, 0.75f, 0.35f), TouchCamera.Calibrating) && TouchCamera.Available)
+            if (TouchCamera.NeedsInstall || TouchCamera.Installing)
+            {
+                // 새 PC: 카메라 패키지가 없으면 「센서 보정」 자리에 「센서 설치」 (인터넷 필요, 검은 창에서 설치)
+                if (SmallButton(bCal, "센서 설치", new Color(1f, 0.55f, 0.4f), TouchCamera.Installing) && !TouchCamera.Installing)
+                    TouchCamera.RunSetup();
+            }
+            else if (TouchCamera.NoPython)
+            {
+                if (SmallButton(bCal, "파이썬 받기", new Color(1f, 0.55f, 0.4f), false))
+                    Application.OpenURL("https://www.python.org/downloads/windows/");
+            }
+            else if (SmallButton(bCal, "센서 보정", new Color(1f, 0.75f, 0.35f), TouchCamera.Calibrating) && TouchCamera.Available)
                 TouchCamera.StartCalibration();
             bool win = TouchCamera.ShowWindow;
             if (SmallButton(bWin, win ? "창 보이는 중" : "카메라 창", new Color(0.55f, 0.75f, 1f), win))

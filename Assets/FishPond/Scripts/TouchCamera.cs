@@ -107,12 +107,125 @@ namespace FishPond
             get
             {
                 if (!Available) return "센서 프로그램이 없어요";
+                if (Installing) return "센서 설치 중… (검은 창이 끝날 때까지)";
                 if (Calibrating) return "센서 보정 중";
                 if (Running) return Calibrated ? "센서 켜짐" : "센서 켜짐 (보정 필요)";
+                if (probe == 0) return "파이썬 3.12를 설치해 주세요";
+                if (probe == 1) return NewerPython ? "파이썬 3.12가 필요해요 (지금 " + pyVersion + ")" : "센서 설치가 필요해요";
                 if (!string.IsNullOrEmpty(lastError)) return "센서 오류: " + lastError;
-                if (proc != null) return "센서가 꺼졌어요 (카메라 연결 확인)";
+                if (proc != null) return LogReason() ?? "센서가 꺼졌어요 (카메라 연결 확인)";
                 return "센서 꺼짐";
             }
+        }
+
+        // ---------------------------------------------------------------- 파이썬 찾기·설치 확인
+        // 새 PC에 실행파일만 복사하면 파이썬이나 카메라 패키지가 없어서 센서가 바로 꺼짐 → 미리 확인해서 알려 줌
+        static string pyExe = "py", pyPrefix = "-3 ", pyVersion = "";
+        static int probe = -1;   // -1 아직 모름, 0 파이썬 없음, 1 파이썬은 있는데 패키지 없음, 2 준비됨
+        static Process setupProc;
+
+        /// <summary>파이썬은 있는데 센서 패키지(pyrealsense2·opencv·numpy)가 없음 → 「센서 설치」</summary>
+        public static bool NeedsInstall { get { return probe == 1 && !NewerPython; } }
+        /// <summary>파이썬이 없거나 너무 새 버전(3.13 이상, 카메라 패키지가 아직 없음) → 파이썬 3.12 설치 필요</summary>
+        public static bool NoPython { get { return probe == 0 || (probe == 1 && NewerPython); } }
+        public static bool Installing
+        {
+            get { try { return setupProc != null && !setupProc.HasExited; } catch (Exception) { return false; } }
+        }
+        static bool NewerPython
+        {
+            get
+            {
+                var v = pyVersion.Split('.');
+                int major, minor;
+                return v.Length >= 2 && int.TryParse(v[0], out major) && int.TryParse(v[1], out minor) && (major > 3 || (major == 3 && minor > 12));
+            }
+        }
+
+        static int Run(string exe, string args, string dir, int timeoutMs, out string output)
+        {
+            output = "";
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = exe, Arguments = args, WorkingDirectory = dir ?? "",
+                    UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true,
+                };
+                using (var p = Process.Start(psi))
+                {
+                    output = p.StandardOutput.ReadToEnd().Trim();
+                    if (!p.WaitForExit(timeoutMs)) { try { p.Kill(); } catch (Exception) { } return -1; }
+                    return p.ExitCode;
+                }
+            }
+            catch (Exception) { return -2; }
+        }
+
+        /// <summary>쓸 파이썬을 고르고(3.12 우선) 패키지가 있는지 확인. 처음 한 번만 (몇 초)</summary>
+        public static int Probe(bool force = false)
+        {
+            if (probe >= 0 && !force) return probe;
+            probe = 0;
+            var folder = Folder;
+            var tries = new[] { new[] { "py", "-3.12 " }, new[] { "py", "-3.11 " }, new[] { "py", "-3.10 " }, new[] { "py", "-3 " }, new[] { "python", "" } };
+            foreach (var t in tries)
+            {
+                string ver;
+                if (Run(t[0], t[1] + "-c \"import sys;print('%d.%d.%d' % sys.version_info[:3])\"", folder, 8000, out ver) != 0 || string.IsNullOrEmpty(ver)) continue;
+                pyExe = t[0]; pyPrefix = t[1]; pyVersion = ver;
+                string dummy;
+                probe = Run(pyExe, pyPrefix + "-c \"import pyrealsense2, cv2, numpy\"", folder, 20000, out dummy) == 0 ? 2 : 1;
+                Debug.Log("[FishPond] 센서용 파이썬: " + pyExe + " " + pyPrefix + "(" + ver + "), 패키지 " + (probe == 2 ? "있음" : "없음"));
+                return probe;
+            }
+            Debug.LogWarning("[FishPond] 파이썬을 찾지 못했어요 (센서를 쓰려면 Python 3.12 설치)");
+            return probe;
+        }
+
+        /// <summary>센서 설치: tracker 폴더의 setup_realsense.bat 를 보이는 창으로 실행 (인터넷 필요). 끝나면 다시 확인하고 센서를 켬</summary>
+        public static void RunSetup()
+        {
+            var f = Folder;
+            if (f == null || Installing) return;
+            try
+            {
+                setupProc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = Path.Combine(f, "setup_realsense.bat"),
+                    WorkingDirectory = f,
+                    UseShellExecute = true,
+                });
+            }
+            catch (Exception e) { lastError = "설치 파일을 열지 못했어요"; Debug.LogWarning("[FishPond] " + e.Message); }
+        }
+
+        /// <summary>센서 프로그램이 꺼졌을 때 touch_log.txt 에서 이유를 찾아 쉬운 말로</summary>
+        static string LogReason()
+        {
+            try
+            {
+                var f = Folder;
+                var path = f == null ? null : Path.Combine(f, "touch_log.txt");
+                if (path == null || !File.Exists(path)) return null;
+                var lines = File.ReadAllLines(path);
+                for (int i = lines.Length - 1; i >= 0; i--)
+                {
+                    var l = lines[i];
+                    if (l.Contains("No module named") || l.Contains("ModuleNotFoundError") || l.Contains("pyrealsense2 가 없습니다"))
+                        { probe = 1; return "센서 설치가 필요해요"; }
+                    if (l.Contains("카메라를 찾지 못했")) return "카메라가 안 보여요 (USB 3 포트에 직접 꽂기)";
+                    if (l.Contains("busy") || l.Contains("Busy") || l.Contains("power state")) return "다른 프로그램이 카메라를 쓰고 있어요";
+                    if (l.Contains("[중단]") || l.Contains("[문제]") || l.Contains("Error:"))
+                    {
+                        var t = l.Replace("[중단]", "").Replace("[문제]", "").Trim();
+                        return "센서 오류: " + (t.Length > 40 ? t.Substring(0, 40) + "…" : t);
+                    }
+                }
+            }
+            catch (Exception) { }
+            return null;
         }
 
         static bool Launch(string args, out Process p)
@@ -120,27 +233,25 @@ namespace FishPond
             p = null;
             var folder = Folder;
             if (folder == null) { lastError = "tracker 폴더 없음"; return false; }
-            // 파이썬 실행기(py)가 있으면 py -3, 없으면 python. 검은 명령 창은 띄우지 않음
-            foreach (var exe in new[] { "py", "python" })
+            if (Probe() != 2) return false;   // 파이썬·패키지가 없으면 켜지 않고 상태에 이유를 보여 줌
+            try
             {
-                try
+                // 검은 명령 창은 띄우지 않음
+                var psi = new ProcessStartInfo
                 {
-                    var psi = new ProcessStartInfo
-                    {
-                        FileName = exe,
-                        Arguments = (exe == "py" ? "-3 " : "") + "realsense_touch.py " + args,
-                        WorkingDirectory = folder,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    };
-                    p = Process.Start(psi);
-                    lastError = null;
-                    checkedAt = -999f;
-                    Debug.Log("[FishPond] 센서 프로그램: " + exe + " " + psi.Arguments + " (" + folder + ")");
-                    return true;
-                }
-                catch (Exception e) { lastError = "파이썬을 찾지 못했어요"; Debug.LogWarning("[FishPond] " + exe + " 실행 실패: " + e.Message); }
+                    FileName = pyExe,
+                    Arguments = pyPrefix + "realsense_touch.py " + args,
+                    WorkingDirectory = folder,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                p = Process.Start(psi);
+                lastError = null;
+                checkedAt = -999f;
+                Debug.Log("[FishPond] 센서 프로그램: " + pyExe + " " + psi.Arguments + " (" + folder + ")");
+                return true;
             }
+            catch (Exception e) { lastError = "파이썬을 실행하지 못했어요"; Debug.LogWarning("[FishPond] " + pyExe + " 실행 실패: " + e.Message); }
             return false;
         }
 
@@ -216,6 +327,12 @@ namespace FishPond
         /// <summary>런처가 매 프레임 부름: 보정이 끝났는지 확인 → 성공이면 센서를 켬</summary>
         public static void Poll()
         {
+            if (setupProc != null && !Installing)
+            {
+                setupProc = null;
+                Probe(true);
+                if (probe == 2 && LauncherSession.Settings.touchCamera) Start();
+            }
             if (calibProc == null) return;
             bool done;
             try { done = calibProc.HasExited; } catch (Exception) { done = true; }
@@ -238,6 +355,8 @@ namespace FishPond
         {
             proc = null;
             calibProc = null;
+            setupProc = null;
+            probe = -1;
             lastError = null;
             showWindow = false;
             checkedAt = -999f;
